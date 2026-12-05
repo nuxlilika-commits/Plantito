@@ -1,5 +1,8 @@
 export const LANDING_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 export const LANDING_VIDEO_MAX_BYTES = 50 * 1024 * 1024
+export const LANDING_SECTION_MIN_HEIGHT = 120
+export const LANDING_SECTION_MAX_HEIGHT = 1600
+export const LANDING_SECTION_MAX_PADDING_Y = 80
 
 export const LANDING_FONTS = [
   {
@@ -36,6 +39,11 @@ export type LandingSection = {
   title: string
   body: string
   mediaUrl: string
+  mediaAlt?: string
+  mediaPositionX?: number
+  mediaPositionY?: number
+  minHeight?: number
+  paddingY?: number
   buttonLabel: string
   buttonHref: string
   highlights?: LandingHighlightItem[]
@@ -234,6 +242,29 @@ export function isLandingPageContent(
           typeof section.mediaUrl === "string" &&
           section.mediaUrl.length <= 2048 &&
           (!section.mediaUrl || /^https:\/\//i.test(section.mediaUrl)) &&
+          (section.mediaAlt === undefined ||
+            (typeof section.mediaAlt === "string" &&
+              section.mediaAlt.length <= 200)) &&
+          (section.mediaPositionX === undefined ||
+            (typeof section.mediaPositionX === "number" &&
+              Number.isFinite(section.mediaPositionX) &&
+              section.mediaPositionX >= 0 &&
+              section.mediaPositionX <= 100)) &&
+          (section.mediaPositionY === undefined ||
+            (typeof section.mediaPositionY === "number" &&
+              Number.isFinite(section.mediaPositionY) &&
+              section.mediaPositionY >= 0 &&
+              section.mediaPositionY <= 100)) &&
+          (section.minHeight === undefined ||
+            (typeof section.minHeight === "number" &&
+              Number.isFinite(section.minHeight) &&
+              section.minHeight >= LANDING_SECTION_MIN_HEIGHT &&
+              section.minHeight <= LANDING_SECTION_MAX_HEIGHT)) &&
+          (section.paddingY === undefined ||
+            (typeof section.paddingY === "number" &&
+              Number.isFinite(section.paddingY) &&
+              section.paddingY >= 0 &&
+              section.paddingY <= LANDING_SECTION_MAX_PADDING_Y)) &&
           typeof section.buttonLabel === "string" &&
           section.buttonLabel.length <= 80 &&
           typeof section.buttonHref === "string" &&
@@ -267,6 +298,9 @@ export function createLandingSection(type: LandingSectionType): LandingSection {
     title: type === "hero" ? "Your headline" : label,
     body: "",
     mediaUrl: "",
+    mediaAlt: "",
+    mediaPositionX: 50,
+    mediaPositionY: 50,
     buttonLabel: type === "cta" || type === "hero" ? "Learn more" : "",
     buttonHref: type === "cta" || type === "hero" ? "/user/auth/register" : "",
   }

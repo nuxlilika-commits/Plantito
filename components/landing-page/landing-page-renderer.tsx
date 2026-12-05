@@ -15,6 +15,7 @@ import type {
   DragEvent,
   KeyboardEvent,
   MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
   ReactNode,
 } from "react"
 
@@ -24,11 +25,14 @@ import {
   DEFAULT_LANDING_HIGHLIGHTS,
   isSafeLandingHref,
   LANDING_FONTS,
+  LANDING_SECTION_MAX_PADDING_Y,
+  LANDING_SECTION_MAX_HEIGHT,
+  LANDING_SECTION_MIN_HEIGHT,
   type LandingPageContent,
   type LandingSection,
 } from "@/lib/landing-page"
 
-export type LandingPagePreviewMode = "desktop" | "mobile"
+export type LandingPagePreviewMode = "desktop" | "tablet" | "mobile"
 
 type InlineEditField =
   | "title"
@@ -47,8 +51,11 @@ type LandingPageRendererProps = {
   content: LandingPageContent
   editable?: boolean
   previewMode?: LandingPagePreviewMode
+  previewWidth?: number
+  previewScale?: number
   autoplayVideos?: boolean
   selectedSectionId?: string | null
+  collapsedSectionIds?: string[]
   onSelectSection?: (id: string) => void
   onReorderSections?: (sourceId: string, targetId: string) => void
   onUpdateSection?: (id: string, patch: Partial<LandingSection>) => void
@@ -224,6 +231,8 @@ function SectionContent({
   content,
   editable,
   mobilePreview,
+  tabletPreview,
+  previewWidth,
   autoplayVideos,
   editingTarget,
   onStartInlineEdit,
@@ -235,6 +244,8 @@ function SectionContent({
   content: LandingPageContent
   editable: boolean
   mobilePreview: boolean
+  tabletPreview: boolean
+  previewWidth: number
   autoplayVideos: boolean
   editingTarget: InlineEditTarget | null
   onStartInlineEdit: (sectionId: string, field: InlineEditField) => void
@@ -254,7 +265,9 @@ function SectionContent({
     section.type === "hero"
       ? mobilePreview
         ? "text-balance text-4xl leading-[1.04] font-semibold tracking-[-0.05em]"
-        : "text-balance text-4xl leading-[1.04] font-semibold tracking-[-0.05em] sm:text-6xl lg:text-7xl"
+        : tabletPreview
+          ? "text-balance text-4xl leading-[1.04] font-semibold tracking-[-0.05em] sm:text-5xl"
+          : "text-balance text-4xl leading-[1.04] font-semibold tracking-[-0.05em] sm:text-6xl lg:text-7xl"
       : mobilePreview
         ? "text-balance text-2xl font-semibold tracking-tight"
         : "text-balance text-2xl font-semibold tracking-tight sm:text-3xl"
@@ -305,7 +318,7 @@ function SectionContent({
       body,
       "p",
       `mt-4 max-w-2xl whitespace-pre-line text-base leading-7 opacity-80 ${
-        mobilePreview ? "" : "sm:text-lg"
+        mobilePreview ? "" : tabletPreview ? "text-lg" : "sm:text-lg"
       }`,
       { multiline: true, maxLength: 4000 },
     )
@@ -328,9 +341,30 @@ function SectionContent({
     case "hero":
       return (
         <div
-          className={`grid min-h-[calc(100svh-5rem)] items-center gap-8 ${
-            mobilePreview ? "" : "md:grid-cols-[1.05fr_0.95fr] md:gap-12"
+          className={`grid items-center gap-8 ${editable ? "flex-1" : ""} ${
+            !editable &&
+            section.minHeight === undefined &&
+            section.paddingY === undefined
+              ? "min-h-[calc(100svh-5rem)]"
+              : ""
+          } ${
+            editable
+              ? ""
+              : mobilePreview
+                ? ""
+                : "md:grid-cols-[1.05fr_0.95fr] md:gap-12"
           }`}
+          style={
+            editable
+              ? {
+                  gridTemplateColumns:
+                    previewWidth >= 768
+                      ? "1.05fr 0.95fr"
+                      : "minmax(0, 1fr)",
+                  columnGap: previewWidth >= 768 ? "3rem" : undefined,
+                }
+              : undefined
+          }
         >
           <div className="relative z-10 py-8">
             <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-cyan-300/20 bg-cyan-300/5 px-3 py-1.5 text-[11px] font-semibold tracking-[0.18em] text-cyan-200 uppercase">
@@ -344,7 +378,11 @@ function SectionContent({
                   body,
                   "p",
                   `mt-6 max-w-xl whitespace-pre-line text-base leading-8 text-slate-300 ${
-                    mobilePreview ? "" : "sm:text-lg"
+                    mobilePreview
+                      ? ""
+                      : tabletPreview
+                        ? "text-lg"
+                        : "sm:text-lg"
                   }`,
                   { multiline: true, maxLength: 4000 },
                 )
@@ -376,7 +414,9 @@ function SectionContent({
             className={`relative mx-auto flex w-full max-w-xl items-center justify-center ${
               mobilePreview
                 ? "min-h-[24rem]"
-                : "min-h-[24rem] sm:min-h-[34rem]"
+                : tabletPreview
+                  ? "min-h-[28rem]"
+                  : "min-h-[24rem] sm:min-h-[34rem]"
             }`}
           >
             <div
@@ -396,7 +436,11 @@ function SectionContent({
             />
             <Image
               src={section.mediaUrl || "/plants/mature/monstera.png"}
-              alt={section.mediaUrl ? section.title : "A mature Monstera plant"}
+              alt={
+                section.mediaUrl
+                  ? section.mediaAlt?.trim() || section.title
+                  : "A mature Monstera plant"
+              }
               width={900}
               height={900}
               loading="eager"
@@ -410,11 +454,14 @@ function SectionContent({
                     }
                   : undefined
               }
+              style={{
+                objectPosition: `${section.mediaPositionX ?? 50}% ${section.mediaPositionY ?? 50}%`,
+              }}
               className="relative z-10 max-h-[30rem] w-full object-contain drop-shadow-[0_32px_70px_rgba(0,0,0,0.45)]"
             />
             <div
               className={`absolute right-0 bottom-5 z-20 max-w-[15rem] rounded-2xl border border-white/10 bg-slate-950/80 p-4 shadow-2xl backdrop-blur-xl ${
-                mobilePreview ? "" : "sm:right-2"
+                mobilePreview ? "" : tabletPreview ? "right-2" : "sm:right-2"
               }`}
             >
               <div className="flex items-center gap-3">
@@ -432,8 +479,8 @@ function SectionContent({
               </div>
             </div>
             <div
-              className={`absolute top-8 left-0 z-20 hidden rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-3 shadow-xl backdrop-blur-xl ${
-                mobilePreview ? "" : "sm:block"
+              className={`absolute top-8 left-0 z-20 rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-3 shadow-xl backdrop-blur-xl ${
+                mobilePreview ? "hidden" : tabletPreview ? "block" : "hidden lg:block"
               }`}
             >
               <p className="text-[10px] font-semibold tracking-[0.16em] text-cyan-200 uppercase">
@@ -459,8 +506,21 @@ function SectionContent({
           {listItems.length > 0 ? (
             <ul
               className={`mt-10 grid gap-4 ${
-                mobilePreview ? "" : "sm:grid-cols-2 lg:grid-cols-3"
+                editable
+                  ? ""
+                  : mobilePreview
+                    ? ""
+                    : tabletPreview
+                      ? "sm:grid-cols-2"
+                      : "sm:grid-cols-2 lg:grid-cols-3"
               }`}
+              style={
+                editable
+                  ? {
+                      gridTemplateColumns: `repeat(${previewWidth >= 1024 ? 3 : previewWidth >= 640 ? 2 : 1}, minmax(0, 1fr))`,
+                    }
+                  : undefined
+              }
             >
               {listItems.map((item, index) => {
                 const StepIcon = [Sprout, Timer, WalletCards][index % 3]
@@ -507,6 +567,9 @@ function SectionContent({
           content={content}
           section={section}
           mobilePreview={mobilePreview}
+          tabletPreview={tabletPreview}
+          previewWidth={previewWidth}
+          simulateViewport={editable}
           editable={editable}
           editingTarget={editingTarget}
           onStartInlineEdit={onStartInlineEdit}
@@ -522,7 +585,7 @@ function SectionContent({
           {section.mediaUrl ? (
             <Image
               src={section.mediaUrl}
-              alt={section.title}
+              alt={section.mediaAlt?.trim() || section.title}
               width={1440}
               height={900}
               unoptimized
@@ -534,6 +597,9 @@ function SectionContent({
                     }
                   : undefined
               }
+              style={{
+                objectPosition: `${section.mediaPositionX ?? 50}% ${section.mediaPositionY ?? 50}%`,
+              }}
               className="mt-6 max-h-[42rem] w-full rounded-3xl object-cover"
             />
           ) : editable ? (
@@ -583,7 +649,11 @@ function SectionContent({
       return (
         <div
           className={`relative isolate overflow-hidden rounded-[2rem] border border-white/10 text-center ${
-            mobilePreview ? "px-5 py-10" : "px-6 py-12 sm:px-12 sm:py-16"
+            mobilePreview
+              ? "px-5 py-10"
+              : tabletPreview
+                ? "px-8 py-14"
+                : "px-6 py-12 sm:px-12 sm:py-16"
           }`}
           style={{
             background: `linear-gradient(120deg, color-mix(in srgb, ${accent} 22%, ${surface}), ${surface} 58%, color-mix(in srgb, ${accent} 10%, ${surface}))`,
@@ -628,6 +698,9 @@ function AppHighlights({
   content,
   section,
   mobilePreview,
+  tabletPreview,
+  previewWidth,
+  simulateViewport,
   editable,
   editingTarget,
   onStartInlineEdit,
@@ -637,6 +710,9 @@ function AppHighlights({
   content: LandingPageContent
   section?: LandingSection
   mobilePreview: boolean
+  tabletPreview: boolean
+  previewWidth: number
+  simulateViewport: boolean
   editable: boolean
   editingTarget: InlineEditTarget | null
   onStartInlineEdit: (sectionId: string, field: InlineEditField) => void
@@ -707,14 +783,22 @@ function AppHighlights({
               heading,
               "h2",
               `text-balance text-3xl leading-tight font-semibold tracking-tight ${
-                mobilePreview ? "" : "sm:text-4xl"
+                mobilePreview
+                  ? ""
+                  : tabletPreview
+                    ? "text-4xl"
+                    : "sm:text-4xl"
               }`,
               160,
             )
           : (
               <h2
                 className={`text-balance text-3xl leading-tight font-semibold tracking-tight ${
-                  mobilePreview ? "" : "sm:text-4xl"
+                  mobilePreview
+                    ? ""
+                    : tabletPreview
+                      ? "text-4xl"
+                      : "sm:text-4xl"
                 }`}
                 style={{ color: content.colors.text }}
               >
@@ -727,7 +811,11 @@ function AppHighlights({
               body,
               "p",
               `mt-4 max-w-xl text-sm leading-7 opacity-80 ${
-                mobilePreview ? "" : "sm:text-base"
+                mobilePreview
+                  ? ""
+                  : tabletPreview
+                    ? "text-base"
+                    : "sm:text-base"
               }`,
               4000,
               true,
@@ -735,7 +823,11 @@ function AppHighlights({
           : (
               <p
                 className={`mt-4 max-w-xl text-sm leading-7 text-slate-400 ${
-                  mobilePreview ? "" : "sm:text-base"
+                  mobilePreview
+                    ? ""
+                    : tabletPreview
+                      ? "text-base"
+                      : "sm:text-base"
                 }`}
               >
                 {body}
@@ -745,8 +837,21 @@ function AppHighlights({
 
       <div
         className={`grid gap-4 ${
-          mobilePreview ? "" : "sm:grid-cols-2 lg:grid-cols-3"
+          simulateViewport
+            ? ""
+            : mobilePreview
+              ? ""
+              : tabletPreview
+                ? "sm:grid-cols-2"
+                : "sm:grid-cols-2 lg:grid-cols-3"
         }`}
+        style={
+          simulateViewport
+            ? {
+                gridTemplateColumns: `repeat(${previewWidth >= 1024 ? 3 : previewWidth >= 640 ? 2 : 1}, minmax(0, 1fr))`,
+              }
+            : undefined
+        }
       >
         {highlights.map((highlight, index) => {
           const Icon = icons[index % icons.length]
@@ -754,7 +859,7 @@ function AppHighlights({
             <article
               key={`${sectionId || "legacy"}-${index}`}
               className={`rounded-3xl border border-white/10 ${
-                mobilePreview ? "p-5" : "p-6 sm:p-7"
+                mobilePreview ? "p-5" : tabletPreview ? "p-6" : "p-6 sm:p-7"
               }`}
               style={{ backgroundColor: content.colors.surface }}
             >
@@ -830,20 +935,34 @@ export function LandingPageRenderer({
   content,
   editable = false,
   previewMode = "desktop",
+  previewWidth = 1280,
+  previewScale = 1,
   autoplayVideos = false,
   selectedSectionId = null,
+  collapsedSectionIds = [],
   onSelectSection,
   onReorderSections,
   onUpdateSection,
   onOpenBlockEditor,
 }: LandingPageRendererProps) {
   const mobilePreview = previewMode === "mobile"
+  const tabletPreview = previewMode === "tablet"
   const fontFamily =
     LANDING_FONTS.find((font) => font.value === content.font)?.family ??
     LANDING_FONTS[0].family
   const sectionStyle: CSSProperties & { "--tw-ring-color": string } = {
     "--tw-ring-color": content.colors.accent,
   }
+  const defaultHeroMinHeight = mobilePreview
+    ? "100svh"
+    : tabletPreview
+      ? "calc(100svh + 2rem)"
+      : "calc(100svh + 3rem)"
+  const sectionResizeRef = useRef<{
+    sectionId: string
+    clientY: number
+    height: number
+  } | null>(null)
   const firstHeroId = content.sections.find(
     (section) => section.type === "hero",
   )?.id
@@ -859,6 +978,125 @@ export function LandingPageRenderer({
   function startInlineEdit(sectionId: string, field: InlineEditField) {
     onSelectSection?.(sectionId)
     setEditingTarget({ sectionId, field })
+  }
+
+  function startSectionResize(
+    event: ReactPointerEvent<HTMLDivElement>,
+    section: LandingSection,
+  ) {
+    if (!onUpdateSection) return
+    event.preventDefault()
+    event.stopPropagation()
+    onSelectSection?.(section.id)
+    const sectionElement = event.currentTarget.parentElement
+    if (!sectionElement) return
+    const height =
+      sectionElement.getBoundingClientRect().height /
+      Math.max(previewScale, 0.01)
+    sectionResizeRef.current = {
+      sectionId: section.id,
+      clientY: event.clientY,
+      height: Math.max(
+        LANDING_SECTION_MIN_HEIGHT,
+        Math.min(LANDING_SECTION_MAX_HEIGHT, height),
+      ),
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function applySectionResize(
+    sectionId: string,
+    sectionElement: HTMLElement,
+    targetHeight: number,
+  ) {
+    if (!onUpdateSection) return
+    const section = content.sections.find((item) => item.id === sectionId)
+    if (!section) return
+
+    const scale = Math.max(previewScale, 0.01)
+    const contentElement = sectionElement.firstElementChild
+    let contentHeight = contentElement?.getBoundingClientRect().height ?? 0
+    if (
+      section.type === "hero" &&
+      !collapsedSectionIds.includes(sectionId) &&
+      contentElement?.children.length
+    ) {
+      const childHeights = Array.from(contentElement.children).map(
+        (child) => child.getBoundingClientRect().height,
+      )
+      const rowGap =
+        Number.parseFloat(getComputedStyle(contentElement).rowGap) || 0
+      contentHeight =
+        previewWidth >= 768
+          ? Math.max(...childHeights)
+          : childHeights.reduce((total, childHeight) => total + childHeight, 0) +
+            rowGap * (childHeights.length - 1)
+    }
+    contentHeight /= scale
+    const measuredPadding = Number.parseFloat(
+      getComputedStyle(sectionElement).paddingTop,
+    )
+    const paddingY =
+      section.paddingY ?? (Number.isFinite(measuredPadding) ? measuredPadding : 0)
+    const naturalHeight = contentHeight + paddingY * 2
+    const height = Math.max(
+      LANDING_SECTION_MIN_HEIGHT,
+      Math.min(LANDING_SECTION_MAX_HEIGHT, Math.round(targetHeight)),
+    )
+
+    if (height < naturalHeight) {
+      onUpdateSection(sectionId, {
+        minHeight: undefined,
+        paddingY: Math.max(
+          0,
+          Math.min(LANDING_SECTION_MAX_PADDING_Y, (height - contentHeight) / 2),
+        ),
+      })
+      return
+    }
+
+    onUpdateSection(sectionId, {
+      minHeight: height,
+      paddingY: Math.min(LANDING_SECTION_MAX_PADDING_Y, paddingY),
+    })
+  }
+
+  function moveSectionResize(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = sectionResizeRef.current
+    if (!start || !onUpdateSection) return
+    const sectionElement = event.currentTarget.parentElement
+    if (!sectionElement) return
+    const height =
+      start.height +
+      (event.clientY - start.clientY) / Math.max(previewScale, 0.01)
+    applySectionResize(start.sectionId, sectionElement, height)
+  }
+
+  function stopSectionResize(event: ReactPointerEvent<HTMLDivElement>) {
+    event.stopPropagation()
+    sectionResizeRef.current = null
+  }
+
+  function resizeSectionByKeyboard(
+    event: KeyboardEvent<HTMLDivElement>,
+    section: LandingSection,
+  ) {
+    if (
+      !onUpdateSection ||
+      (event.key !== "ArrowUp" && event.key !== "ArrowDown")
+    ) {
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    const sectionElement = event.currentTarget.parentElement
+    if (!sectionElement) return
+    const height =
+      sectionElement.getBoundingClientRect().height /
+      Math.max(previewScale, 0.01)
+    const nextHeight = height + (event.key === "ArrowUp" ? 20 : -20)
+    onSelectSection?.(section.id)
+    applySectionResize(section.id, sectionElement, nextHeight)
   }
 
   function commitInlineEdit(
@@ -958,7 +1196,7 @@ export function LandingPageRenderer({
           >
             <div
               className={`items-center gap-6 text-slate-300 ${
-                mobilePreview ? "hidden" : "hidden lg:flex"
+                mobilePreview || tabletPreview ? "hidden" : "hidden lg:flex"
               }`}
             >
               <Link
@@ -974,7 +1212,7 @@ export function LandingPageRenderer({
                 How it works
               </Link>
             </div>
-            {!mobilePreview ? (
+            {!mobilePreview && !tabletPreview ? (
               <Link
                 href="/user/auth/login"
                 className="hidden rounded-full px-3 py-2 text-slate-300 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 sm:inline-flex"
@@ -1034,6 +1272,9 @@ export function LandingPageRenderer({
           <AppHighlights
             content={content}
             mobilePreview={mobilePreview}
+            tabletPreview={tabletPreview}
+            previewWidth={previewWidth}
+            simulateViewport={editable}
             editable={false}
             editingTarget={editingTarget}
             onStartInlineEdit={startInlineEdit}
@@ -1050,7 +1291,9 @@ export function LandingPageRenderer({
               aria-label={editable ? `Edit ${section.title}` : undefined}
               role={editable ? "group" : undefined}
               tabIndex={editable ? 0 : undefined}
-              draggable={editable}
+              draggable={
+                editable && !collapsedSectionIds.includes(section.id)
+              }
               onClick={
                 editable
                   ? (event) => {
@@ -1074,15 +1317,21 @@ export function LandingPageRenderer({
               onDragOver={editable ? (event) => event.preventDefault() : undefined}
               onDrop={(event) => dropSection(event, section.id)}
               className={`relative mx-auto scroll-mt-20 transition-shadow ${
-                mobilePreview ? "px-5" : "px-5 sm:px-8"
+                mobilePreview ? "px-5" : tabletPreview ? "px-8" : "px-5 sm:px-8"
               } ${
                 section.type === "hero"
                   ? mobilePreview
                     ? "max-w-7xl py-10"
-                    : "max-w-7xl py-10 sm:py-14 lg:py-16"
+                    : tabletPreview
+                      ? "max-w-7xl py-10 sm:py-14"
+                      : "max-w-7xl py-10 sm:py-14 lg:py-16"
                   : mobilePreview
                     ? "max-w-6xl py-14"
-                    : "max-w-6xl py-14 sm:py-20"
+                    : tabletPreview
+                      ? "max-w-6xl py-14 sm:py-20"
+                      : "max-w-6xl py-14 sm:py-20"
+              } ${
+                editable && section.type === "hero" ? "flex flex-col" : ""
               } ${
                 editable ? "cursor-move rounded-xl" : ""
               } ${
@@ -1092,25 +1341,111 @@ export function LandingPageRenderer({
                     ? "hover:ring-1 hover:ring-inset"
                     : ""
               }`}
-              style={editable ? sectionStyle : undefined}
+              style={
+                editable
+                  ? {
+                      ...sectionStyle,
+                      minHeight:
+                        section.minHeight !== undefined
+                          ? `${section.minHeight}px`
+                          : section.type === "hero" &&
+                              section.paddingY === undefined &&
+                              !collapsedSectionIds.includes(section.id)
+                            ? defaultHeroMinHeight
+                            : undefined,
+                      paddingBlock:
+                        section.paddingY === undefined
+                          ? undefined
+                          : `${section.paddingY}px`,
+                    }
+                  : section.minHeight === undefined &&
+                      section.paddingY === undefined
+                    ? undefined
+                    : {
+                        minHeight:
+                          section.minHeight === undefined
+                            ? undefined
+                            : `${section.minHeight}px`,
+                        paddingBlock:
+                          section.paddingY === undefined
+                            ? undefined
+                            : `${section.paddingY}px`,
+                      }
+              }
             >
-              <SectionContent
-                section={section}
-                content={content}
-                editable={editable}
-                mobilePreview={mobilePreview}
-                autoplayVideos={autoplayVideos}
-                editingTarget={editingTarget}
-                onStartInlineEdit={startInlineEdit}
-                onCommitInlineEdit={commitInlineEdit}
-                onCancelInlineEdit={() => setEditingTarget(null)}
-                onOpenBlockEditor={onOpenBlockEditor}
-              />
+              {editable && collapsedSectionIds.includes(section.id) ? (
+                <div
+                  className="flex min-h-20 w-full items-center justify-between gap-4 rounded-lg border border-dashed px-5 text-left text-sm"
+                  style={{ borderColor: `${content.colors.text}55` }}
+                >
+                  <span className="min-w-0 truncate">
+                    Preview collapsed · {section.title || "Untitled section"}. Expand it from the section controls.
+                  </span>
+                </div>
+              ) : (
+                <SectionContent
+                  section={section}
+                  content={content}
+                  editable={editable}
+                  mobilePreview={mobilePreview}
+                  tabletPreview={tabletPreview}
+                  previewWidth={previewWidth}
+                  autoplayVideos={autoplayVideos}
+                  editingTarget={editingTarget}
+                  onStartInlineEdit={startInlineEdit}
+                  onCommitInlineEdit={commitInlineEdit}
+                  onCancelInlineEdit={() => setEditingTarget(null)}
+                  onOpenBlockEditor={onOpenBlockEditor}
+                />
+              )}
+              {editable && onUpdateSection ? (
+                <div
+                  role="separator"
+                  aria-label={`Resize ${section.title || "section"} height`}
+                  aria-orientation="horizontal"
+                  aria-valuemin={LANDING_SECTION_MIN_HEIGHT}
+                  aria-valuemax={LANDING_SECTION_MAX_HEIGHT}
+                  aria-valuenow={section.minHeight ?? LANDING_SECTION_MIN_HEIGHT}
+                  aria-valuetext={
+                    section.minHeight === undefined
+                      ? section.paddingY === undefined
+                        ? "Content-sized"
+                        : `Content height with ${section.paddingY} pixels vertical padding`
+                      : `${section.minHeight} pixels minimum with ${section.paddingY ?? 0} pixels vertical padding`
+                  }
+                  title="Drag to resize; use the arrow keys or double-click to reset"
+                  tabIndex={0}
+                  onPointerDown={(event) => startSectionResize(event, section)}
+                  onPointerMove={moveSectionResize}
+                  onPointerUp={stopSectionResize}
+                  onPointerCancel={stopSectionResize}
+                  onLostPointerCapture={stopSectionResize}
+                  onDoubleClick={(event) => {
+                    event.stopPropagation()
+                    onUpdateSection(section.id, {
+                      minHeight: undefined,
+                      paddingY: undefined,
+                    })
+                  }}
+                  onKeyDown={(event) =>
+                    resizeSectionByKeyboard(event, section)
+                  }
+                  className="absolute inset-x-0 bottom-0 z-30 flex h-5 cursor-row-resize touch-none items-center justify-center bg-transparent opacity-60 transition-colors hover:bg-cyan-400/10 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-cyan-300 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                >
+                  <span
+                    className="h-1 w-12 rounded-full bg-cyan-300/70"
+                    aria-hidden="true"
+                  />
+                </div>
+              ) : null}
             </section>
             {section.id === firstHeroId && !hasHighlightsSection ? (
               <AppHighlights
                 content={content}
                 mobilePreview={mobilePreview}
+                tabletPreview={tabletPreview}
+                previewWidth={previewWidth}
+                simulateViewport={editable}
                 editable={false}
                 editingTarget={editingTarget}
                 onStartInlineEdit={startInlineEdit}

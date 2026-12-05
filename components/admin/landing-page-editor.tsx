@@ -1,12 +1,29 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useReducer, useRef, useState } from "react"
 import Image from "next/image"
-import { ArrowLeft, Eye, GripVertical, Monitor, Smartphone } from "lucide-react"
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Eye,
+  GripVertical,
+  Monitor,
+  Redo2,
+  Smartphone,
+  Tablet,
+  Undo2,
+} from "lucide-react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
-import type { MouseEvent as ReactMouseEvent } from "react"
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+} from "react"
 
 import {
   LandingPageRenderer,
@@ -30,6 +47,7 @@ import {
   LANDING_FONTS,
   LANDING_PALETTES,
   LANDING_SECTION_TYPES,
+  type LandingPageContent,
   type LandingHighlightItem,
   type LandingSection,
   type LandingSectionType,
@@ -37,10 +55,13 @@ import {
 import {
   loadLandingDraft,
   loadLandingDraftVersion,
+  listLandingMedia,
   publishLandingDraft,
   saveLandingDraft,
   uploadLandingMedia,
+  type LandingMediaAsset,
 } from "@/lib/supabase/landing-page"
+import { Slider } from "@/components/ui/slider"
 
 const fieldClassName =
   "h-10 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-sm text-slate-100 outline-none focus-visible:border-cyan-400/60 focus-visible:ring-2 focus-visible:ring-cyan-400/15"
@@ -48,12 +69,146 @@ const textAreaClassName =
   "w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus-visible:border-cyan-400/60 focus-visible:ring-2 focus-visible:ring-cyan-400/15"
 
 type RibbonPanel = "style" | "sections" | "block"
+type AutoSaveStatus = "saved" | "pending" | "saving" | "error"
+
+type ContentHistoryState = {
+  content: LandingPageContent
+  past: LandingPageContent[]
+  future: LandingPageContent[]
+  lastCoalesceKey: string | null
+}
+
+type ContentHistoryAction =
+  | { type: "reset"; content: LandingPageContent }
+  | {
+      type: "update"
+      update: (content: LandingPageContent) => LandingPageContent
+      coalesceKey?: string
+    }
+  | { type: "undo" }
+  | { type: "redo" }
+
+function contentHistoryReducer(
+  state: ContentHistoryState,
+  action: ContentHistoryAction,
+): ContentHistoryState {
+  if (action.type === "reset") {
+    return {
+      content: action.content,
+      past: [],
+      future: [],
+      lastCoalesceKey: null,
+    }
+  }
+  if (action.type === "update") {
+    const content = action.update(state.content)
+    if (JSON.stringify(content) === JSON.stringify(state.content)) return state
+    const coalesce =
+      action.coalesceKey !== undefined &&
+      action.coalesceKey === state.lastCoalesceKey
+    return {
+      content,
+      past: coalesce
+        ? state.past
+        : [...state.past.slice(-49), state.content],
+      future: [],
+      lastCoalesceKey: action.coalesceKey ?? null,
+    }
+  }
+  if (action.type === "undo") {
+    const previous = state.past[state.past.length - 1]
+    if (!previous) return state
+    return {
+      content: previous,
+      past: state.past.slice(0, -1),
+      future: [state.content, ...state.future],
+      lastCoalesceKey: null,
+    }
+  }
+  const next = state.future[0]
+  if (!next) return state
+  return {
+    content: next,
+    past: [...state.past, state.content],
+    future: state.future.slice(1),
+    lastCoalesceKey: null,
+  }
+}
+
+function getContrastRatio(foreground: string, background: string) {
+  function luminance(color: string) {
+    const channels = color
+      .slice(1)
+      .match(/.{2}/g)!
+      .map((channel) => parseInt(channel, 16) / 255)
+      .map((channel) =>
+        channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+      )
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+  }
+
+  const first = luminance(foreground)
+  const second = luminance(background)
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
+}
+
+function materializeAppHighlightsSection(
+  content: LandingPageContent,
+): LandingPageContent | null {
+  if (content.sections.some((section) => section.type === "highlights")) {
+    return content
+  }
+  if (content.sections.length >= 30) return null
+
+  const defaultSection = DEFAULT_LANDING_PAGE.sections.find(
+    (section) => section.type === "highlights",
+  )
+  if (
+    !defaultSection ||
+    defaultSection.type !== "highlights" ||
+    !defaultSection.highlights
+  ) {
+    throw new Error("Default landing page is missing its App highlights section.")
+  }
+
+  let id = "app-highlights"
+  let suffix = 1
+  while (content.sections.some((section) => section.id === id)) {
+    id = `app-highlights-${suffix}`
+    suffix += 1
+  }
+
+  const section: LandingSection = {
+    ...defaultSection,
+    id,
+    highlights: defaultSection.highlights.map((item) => ({ ...item })),
+  }
+  const heroIndex = content.sections.findIndex(
+    (item) => item.type === "hero",
+  )
+  const insertAt = heroIndex < 0 ? 0 : heroIndex + 1
+
+  return {
+    ...content,
+    sections: [
+      ...content.sections.slice(0, insertAt),
+      section,
+      ...content.sections.slice(insertAt),
+    ],
+  }
+}
 
 export function LandingPageEditor() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const activeDraftId = searchParams.get("draft") || null
-  const [content, setContent] = useState(DEFAULT_LANDING_PAGE)
+  const [history, dispatchHistory] = useReducer(contentHistoryReducer, {
+    content: DEFAULT_LANDING_PAGE,
+    past: [],
+    future: [],
+    lastCoalesceKey: null,
+  })
+  const { content } = history
   const [savedContent, setSavedContent] = useState(DEFAULT_LANDING_PAGE)
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(
     DEFAULT_LANDING_PAGE.sections[0]?.id ?? null,
@@ -64,11 +219,63 @@ export function LandingPageEditor() {
   const loading = loadedDraftId !== activeDraftId
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>("saved")
   const [error, setError] = useState<string | null>(null)
   const [ribbonPanel, setRibbonPanel] = useState<RibbonPanel | null>(null)
+  const [editorPanelWidth, setEditorPanelWidth] = useState<number | null>(null)
+  const [measuredEditorPanelWidth, setMeasuredEditorPanelWidth] = useState(320)
+  const editorPanelRef = useRef<HTMLElement>(null)
+  const panelResizeStartRef = useRef<{
+    clientX: number
+    width: number
+  } | null>(null)
   const [previewMode, setPreviewMode] =
     useState<LandingPagePreviewMode>("desktop")
+  const [previewWidth, setPreviewWidth] = useState(1280)
+  const [previewViewportWidth, setPreviewViewportWidth] = useState(0)
+  const previewViewportRef = useRef<HTMLDivElement>(null)
+  const [collapsedSectionIds, setCollapsedSectionIds] = useState<string[]>([])
+  const [mediaLibrary, setMediaLibrary] = useState<LandingMediaAsset[]>([])
+  const [mediaLibraryOpen, setMediaLibraryOpen] = useState(false)
+  const [mediaLibraryLoading, setMediaLibraryLoading] = useState(false)
+  const [pendingConfirmation, setPendingConfirmation] = useState<
+    "publish" | "remove" | null
+  >(null)
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null)
+  const saveInFlightRef = useRef(false)
+  const draftIdForSaveRef = useRef(activeDraftId)
+  const previewScale =
+    previewMode === "desktop" && previewViewportWidth > 0
+      ? Math.min(1, previewViewportWidth / previewWidth)
+      : 1
+  const editorPanelStyle: CSSProperties & {
+    "--editor-panel-width": string
+  } = {
+    "--editor-panel-width":
+      editorPanelWidth === null
+        ? "clamp(18rem, 32vw, 26rem)"
+        : `${editorPanelWidth}px`,
+  }
+
+  function setContent(
+    update: LandingPageContent | ((current: LandingPageContent) => LandingPageContent),
+    coalesceKey?: string,
+  ) {
+    setAutoSaveStatus("pending")
+    dispatchHistory({
+      type: "update",
+      update: typeof update === "function" ? update : () => update,
+      coalesceKey,
+    })
+  }
+
+  function toggleSectionCollapse(id: string) {
+    setCollapsedSectionIds((current) =>
+      current.includes(id)
+        ? current.filter((sectionId) => sectionId !== id)
+        : [...current, id],
+    )
+  }
 
   useEffect(() => {
     let active = true
@@ -78,10 +285,26 @@ export function LandingPageEditor() {
     void loadDraft
       .then((draft) => {
         if (!active) return
-        setContent(draft)
+        const migratedDraft = materializeAppHighlightsSection(draft)
+        const nextDraft = migratedDraft ?? draft
+        dispatchHistory({ type: "reset", content: nextDraft })
         setSavedContent(draft)
-        setSelectedSectionId(draft.sections[0]?.id ?? null)
-        setError(null)
+        setSelectedSectionId(
+          migratedDraft && migratedDraft !== draft
+            ? migratedDraft.sections.find(
+                (section) => section.type === "highlights",
+              )?.id ?? null
+            : nextDraft.sections[0]?.id ?? null,
+        )
+        setCollapsedSectionIds([])
+        setAutoSaveStatus(
+          migratedDraft && migratedDraft !== draft ? "pending" : "saved",
+        )
+        setError(
+          migratedDraft
+            ? null
+            : "This page has reached the 30-section limit. Remove a section before adding App highlights.",
+        )
       })
       .catch((loadError: unknown) => {
         if (active) {
@@ -100,10 +323,64 @@ export function LandingPageEditor() {
     }
   }, [activeDraftId])
 
+  useEffect(() => {
+    draftIdForSaveRef.current = activeDraftId
+  }, [activeDraftId])
+
+  useEffect(() => {
+    const viewport = previewViewportRef.current
+    if (!viewport) return
+
+    const observer = new ResizeObserver(() => {
+      setPreviewViewportWidth(viewport.clientWidth)
+    })
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const panel = editorPanelRef.current
+    if (!panel) return
+
+    const observer = new ResizeObserver(() => {
+      if (panel.clientWidth > 0) {
+        setMeasuredEditorPanelWidth(panel.clientWidth)
+      }
+    })
+    observer.observe(panel)
+    return () => observer.disconnect()
+  }, [])
+
   const selectedSection =
     content.sections.find((section) => section.id === selectedSectionId) ?? null
   const isDirty = JSON.stringify(content) !== JSON.stringify(savedContent)
-  const hasPendingChanges = isDirty || busy || uploading
+  const hasPendingChanges =
+    isDirty || busy || uploading || autoSaveStatus === "saving"
+
+  useEffect(() => {
+    function handleHistoryShortcut(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+      ) {
+        return
+      }
+      if (event.key.toLowerCase() === "z") {
+        event.preventDefault()
+        dispatchHistory({ type: event.shiftKey ? "redo" : "undo" })
+        setAutoSaveStatus("pending")
+      } else if (event.key.toLowerCase() === "y") {
+        event.preventDefault()
+        dispatchHistory({ type: "redo" })
+        setAutoSaveStatus("pending")
+      }
+    }
+    window.addEventListener("keydown", handleHistoryShortcut)
+    return () => window.removeEventListener("keydown", handleHistoryShortcut)
+  }, [])
 
   useEffect(() => {
     if (!hasPendingChanges) return
@@ -116,6 +393,54 @@ export function LandingPageEditor() {
     window.addEventListener("beforeunload", warnBeforeUnload)
     return () => window.removeEventListener("beforeunload", warnBeforeUnload)
   }, [hasPendingChanges])
+
+  useEffect(() => {
+    if (
+      !isDirty ||
+      loading ||
+      busy ||
+      uploading ||
+      autoSaveStatus === "error"
+    ) {
+      return
+    }
+
+    const timeout = window.setTimeout(async () => {
+      if (saveInFlightRef.current) return
+      const snapshot = content
+      saveInFlightRef.current = true
+      setAutoSaveStatus("saving")
+      setError(null)
+      try {
+        const draftId = await saveLandingDraft(
+          snapshot,
+          draftIdForSaveRef.current,
+        )
+        draftIdForSaveRef.current = draftId
+        setSavedContent(snapshot)
+        setAutoSaveStatus("saved")
+      } catch (saveError) {
+        const message =
+          saveError instanceof Error
+            ? saveError.message
+            : "Unable to save the landing page draft."
+        setError(message)
+        setAutoSaveStatus("error")
+        toast.error("Auto-save failed", { description: message })
+      } finally {
+        saveInFlightRef.current = false
+      }
+    }, 900)
+
+    return () => window.clearTimeout(timeout)
+  }, [
+    autoSaveStatus,
+    busy,
+    content,
+    isDirty,
+    loading,
+    uploading,
+  ])
 
   function handleNavigationAttempt(
     event: ReactMouseEvent<HTMLAnchorElement>,
@@ -131,7 +456,7 @@ export function LandingPageEditor() {
     ) {
       return
     }
-    if (busy || uploading) {
+    if (busy || uploading || saveInFlightRef.current) {
       event.preventDefault()
       toast.error("Please wait for the current save or upload to finish.")
       return
@@ -154,7 +479,7 @@ export function LandingPageEditor() {
       sections: current.sections.map((section) =>
         section.id === id ? { ...section, ...patch } : section,
       ),
-    }))
+    }), `section:${id}:${Object.keys(patch).join("-")}`)
   }
 
   function updateHighlight(
@@ -174,7 +499,7 @@ export function LandingPageEditor() {
             }
           : section,
       ),
-    }))
+    }), `highlight:${sectionId}:${highlightIndex}:${Object.keys(patch).join("-")}`)
   }
 
   function addHighlight(section: LandingSection) {
@@ -234,26 +559,69 @@ export function LandingPageEditor() {
     reorderSections(selectedSectionId, content.sections[target].id)
   }
 
+  function duplicateSelectedSection() {
+    if (!selectedSection || content.sections.length >= 30) return
+    const duplicate = {
+      ...selectedSection,
+      id: crypto.randomUUID(),
+      highlights: selectedSection.highlights?.map((highlight) => ({
+        ...highlight,
+      })),
+    }
+    const index = content.sections.findIndex(
+      (section) => section.id === selectedSection.id,
+    )
+    setContent((current) => ({
+      ...current,
+      sections: [
+        ...current.sections.slice(0, index + 1),
+        duplicate,
+        ...current.sections.slice(index + 1),
+      ],
+    }))
+    setSelectedSectionId(duplicate.id)
+    setCollapsedSectionIds((current) =>
+      current.filter((sectionId) => sectionId !== selectedSection.id),
+    )
+    setError(null)
+  }
+
   function removeSelectedSection() {
+    if (!selectedSectionId) return
+    setPendingConfirmation("remove")
+  }
+
+  function confirmRemoveSelectedSection() {
     if (!selectedSectionId) return
     const nextSections = content.sections.filter(
       (section) => section.id !== selectedSectionId,
     )
     setContent((current) => ({ ...current, sections: nextSections }))
     setSelectedSectionId(nextSections[0]?.id ?? null)
+    setCollapsedSectionIds((current) =>
+      current.filter((sectionId) => sectionId !== selectedSectionId),
+    )
+    setPendingConfirmation(null)
   }
 
   async function handleSave(publish: boolean) {
+    if (saveInFlightRef.current) return
     if (!isLandingPageContent(content)) {
       setError("Some landing page fields are invalid. Review the content and try again.")
       return
     }
 
+    saveInFlightRef.current = true
     setBusy(true)
     setError(null)
     try {
-      await saveLandingDraft(content, activeDraftId)
+      const draftId = await saveLandingDraft(
+        content,
+        draftIdForSaveRef.current,
+      )
+      draftIdForSaveRef.current = draftId
       setSavedContent(content)
+      setAutoSaveStatus("saved")
       if (publish) {
         await publishLandingDraft()
         toast.success("Landing page published", {
@@ -274,6 +642,7 @@ export function LandingPageEditor() {
         description: message,
       })
     } finally {
+      saveInFlightRef.current = false
       setBusy(false)
     }
   }
@@ -287,7 +656,10 @@ export function LandingPageEditor() {
     setError(null)
     try {
       const mediaUrl = await uploadLandingMedia(file, kind)
-      updateSection(selectedSection.id, { mediaUrl })
+      updateSection(selectedSection.id, {
+        mediaUrl,
+        mediaAlt: selectedSection.mediaAlt || selectedSection.title,
+      })
       toast.success(`${kind === "image" ? "Image" : "Video"} uploaded`)
     } catch (uploadError) {
       const message =
@@ -301,12 +673,106 @@ export function LandingPageEditor() {
     }
   }
 
+  async function openMediaLibrary() {
+    if (mediaLibraryOpen) {
+      setMediaLibraryOpen(false)
+      return
+    }
+    setMediaLibraryLoading(true)
+    setError(null)
+    try {
+      setMediaLibrary(await listLandingMedia(mediaKind))
+      setMediaLibraryOpen(true)
+    } catch (loadError) {
+      const message =
+        loadError instanceof Error
+          ? loadError.message
+          : "Unable to load uploaded media."
+      setError(message)
+      toast.error("Media library unavailable", { description: message })
+    } finally {
+      setMediaLibraryLoading(false)
+    }
+  }
+
+  function selectMediaAsset(asset: LandingMediaAsset) {
+    if (!selectedSection) return
+    updateSection(selectedSection.id, {
+      mediaUrl: asset.url,
+      mediaAlt: selectedSection.mediaAlt || selectedSection.title,
+    })
+    setMediaLibraryOpen(false)
+  }
+
+  function changePreviewMode(mode: LandingPagePreviewMode) {
+    setPreviewMode(mode)
+    setPreviewWidth(
+      mode === "mobile" ? 390 : mode === "tablet" ? 768 : 1280,
+    )
+  }
+
+  function changePreviewWidth(width: number) {
+    setPreviewWidth(width)
+    setPreviewMode(
+      width <= 640 ? "mobile" : width <= 1024 ? "tablet" : "desktop",
+    )
+  }
+
+  function getEditorPanelWidth() {
+    return (
+      editorPanelWidth ??
+      editorPanelRef.current?.getBoundingClientRect().width ??
+      320
+    )
+  }
+
+  function startEditorPanelResize(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return
+    event.preventDefault()
+    panelResizeStartRef.current = {
+      clientX: event.clientX,
+      width: getEditorPanelWidth(),
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function resizeEditorPanel(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = panelResizeStartRef.current
+    if (!start) return
+    setEditorPanelWidth(
+      Math.round(Math.min(640, Math.max(288, start.width + event.clientX - start.clientX))),
+    )
+  }
+
+  function stopEditorPanelResize() {
+    panelResizeStartRef.current = null
+  }
+
+  function handleEditorPanelResizeKeyDown(
+    event: ReactKeyboardEvent<HTMLDivElement>,
+  ) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+    event.preventDefault()
+    const delta = event.key === "ArrowRight" ? 16 : -16
+    setEditorPanelWidth(
+      Math.round(Math.min(640, Math.max(288, getEditorPanelWidth() + delta))),
+    )
+  }
+
   const mediaKind =
     selectedSection?.type === "video" ? "video" : "image"
   const supportsMedia =
     selectedSection?.type === "hero" ||
     selectedSection?.type === "image" ||
     selectedSection?.type === "video"
+  const textContrast = getContrastRatio(
+    content.colors.text,
+    content.colors.background,
+  )
+  const accentContrast = getContrastRatio(
+    "#020617",
+    content.colors.accent,
+  )
 
   const ribbonPanels: { id: RibbonPanel; label: string }[] = [
     { id: "style", label: "Site style" },
@@ -335,9 +801,44 @@ export function LandingPageEditor() {
                 Landing page editor
               </p>
               <p className="text-xs text-slate-500">
-                {isDirty ? "Unsaved changes" : "Draft is up to date"}
+                {autoSaveStatus === "saving"
+                  ? "Auto-saving…"
+                  : autoSaveStatus === "error"
+                    ? "Auto-save failed"
+                    : isDirty
+                      ? "Unsaved changes"
+                      : "Draft is up to date"}
               </p>
             </div>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                dispatchHistory({ type: "undo" })
+                setAutoSaveStatus("pending")
+              }}
+              disabled={history.past.length === 0 || busy}
+              aria-label="Undo"
+              title="Undo (Ctrl/⌘+Z)"
+              className="inline-flex size-9 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+            >
+              <Undo2 className="size-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                dispatchHistory({ type: "redo" })
+                setAutoSaveStatus("pending")
+              }}
+              disabled={history.future.length === 0 || busy}
+              aria-label="Redo"
+              title="Redo (Ctrl/⌘+Shift+Z)"
+              className="inline-flex size-9 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+            >
+              <Redo2 className="size-4" aria-hidden="true" />
+            </button>
           </div>
 
           <div
@@ -376,7 +877,7 @@ export function LandingPageEditor() {
                 type="button"
                 aria-pressed={previewMode === "desktop"}
                 aria-label="Desktop preview"
-                onClick={() => setPreviewMode("desktop")}
+                onClick={() => changePreviewMode("desktop")}
                 className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
                   previewMode === "desktop"
                     ? "bg-slate-700 text-white shadow-sm"
@@ -388,9 +889,23 @@ export function LandingPageEditor() {
               </button>
               <button
                 type="button"
+                aria-pressed={previewMode === "tablet"}
+                aria-label="Tablet preview"
+                onClick={() => changePreviewMode("tablet")}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
+                  previewMode === "tablet"
+                    ? "bg-slate-700 text-white shadow-sm"
+                    : "text-slate-400 hover:text-slate-100"
+                }`}
+              >
+                <Tablet className="size-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Tablet</span>
+              </button>
+              <button
+                type="button"
                 aria-pressed={previewMode === "mobile"}
                 aria-label="Mobile preview"
-                onClick={() => setPreviewMode("mobile")}
+                onClick={() => changePreviewMode("mobile")}
                 className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
                   previewMode === "mobile"
                     ? "bg-slate-700 text-white shadow-sm"
@@ -418,21 +933,21 @@ export function LandingPageEditor() {
             <Button
               type="button"
               variant="outline"
-              disabled={loading || busy}
+              disabled={loading || busy || autoSaveStatus === "saving"}
               onClick={() => void handleSave(false)}
               title="Save a private draft. It will not change the public homepage."
               className="min-h-9 border-slate-700 bg-slate-900 px-2.5 text-xs text-slate-100 hover:bg-slate-800"
             >
-              {busy ? "Saving\u2026" : "Save private draft"}
+              {busy ? "Saving\u2026" : "Save now"}
             </Button>
             <Button
               type="button"
-              disabled={loading || busy}
-              onClick={() => void handleSave(true)}
-              title="Publish these changes to the public homepage immediately."
+              disabled={loading || busy || autoSaveStatus === "saving"}
+              onClick={() => setPendingConfirmation("publish")}
+              title="Review these changes before publishing to the public homepage."
               className="min-h-9 bg-lime-400 px-3 text-xs font-medium text-slate-950 hover:bg-lime-300"
             >
-              {busy ? "Publishing\u2026" : "Publish live"}
+              {busy ? "Publishing\u2026" : "Review & publish"}
             </Button>
           </div>
         </div>
@@ -462,10 +977,12 @@ export function LandingPageEditor() {
           />
         ) : null}
         <aside
+          ref={editorPanelRef}
           aria-hidden={!ribbonPanel}
-          className={`absolute inset-y-0 left-0 z-20 w-[min(84vw,26rem)] shrink-0 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950 shadow-2xl transition-[transform,width,opacity] duration-300 ease-in-out motion-reduce:transition-none md:relative md:inset-auto md:h-full md:transform-none ${
+          style={editorPanelStyle}
+          className={`absolute inset-y-0 left-0 z-20 w-[min(84vw,26rem)] shrink-0 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950 shadow-2xl transition-[transform,opacity] duration-300 ease-in-out motion-reduce:transition-none md:relative md:inset-auto md:h-full md:transform-none ${
             ribbonPanel
-              ? "translate-x-0 opacity-100 md:w-[clamp(18rem,32vw,26rem)]"
+              ? "translate-x-0 opacity-100 md:w-[var(--editor-panel-width)]"
               : "pointer-events-none -translate-x-full opacity-0 md:w-0 md:border-transparent"
           }`}
         >
@@ -536,6 +1053,13 @@ export function LandingPageEditor() {
                         <button
                           key={palette.label}
                           type="button"
+                          aria-pressed={
+                            content.colors.background ===
+                              palette.colors.background &&
+                            content.colors.surface === palette.colors.surface &&
+                            content.colors.text === palette.colors.text &&
+                            content.colors.accent === palette.colors.accent
+                          }
                           title={`Apply ${palette.label} palette`}
                           onClick={() =>
                             setContent((current) => ({
@@ -563,6 +1087,31 @@ export function LandingPageEditor() {
                           {palette.label}
                         </button>
                       ))}
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <p
+                        role="status"
+                        aria-live="polite"
+                        className="text-xs leading-5 text-slate-400"
+                      >
+                        Text contrast {textContrast.toFixed(1)}:1
+                        {textContrast < 4.5 ? " · improve for readability" : ""}
+                        <br />
+                        Button text contrast {accentContrast.toFixed(1)}:1
+                        {accentContrast < 4.5 ? " · improve for readability" : ""}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setContent((current) => ({
+                            ...current,
+                            colors: { ...DEFAULT_LANDING_PAGE.colors },
+                          }))
+                        }
+                        className="min-h-9 shrink-0 rounded-md border border-slate-700 px-3 text-xs text-slate-200 transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+                      >
+                        Reset colors
+                      </button>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       {(
@@ -635,54 +1184,70 @@ export function LandingPageEditor() {
                       </h3>
                       <div className="space-y-1">
                         {content.sections.map((section, index) => (
-                          <button
-                            key={section.id}
-                            type="button"
-                            draggable
-                            title="Drag to reorder"
-                            onDragStart={(event) => {
-                              event.dataTransfer.effectAllowed = "move"
-                              event.dataTransfer.setData("text/plain", section.id)
-                            }}
-                            onDragOver={(event) => {
-                              event.preventDefault()
-                              event.dataTransfer.dropEffect = "move"
-                            }}
-                            onDrop={(event) => {
-                              event.preventDefault()
-                              const sourceId =
-                                event.dataTransfer.getData("text/plain")
-                              if (sourceId && sourceId !== section.id) {
-                                reorderSections(sourceId, section.id)
-                              }
-                            }}
-                            aria-pressed={selectedSectionId === section.id}
-                            onClick={() => {
-                              setSelectedSectionId(section.id)
-                              setRibbonPanel("block")
-                            }}
-                            className={`flex min-h-10 w-full cursor-grab items-center gap-3 rounded-md px-2.5 text-left text-xs transition-colors active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
-                              selectedSectionId === section.id
-                                ? "bg-cyan-400/10 text-cyan-100"
-                                : "text-slate-300 hover:bg-slate-900"
-                            }`}
-                          >
-                            <GripVertical
-                              className="size-4 shrink-0 text-slate-500"
-                              aria-hidden="true"
-                            />
-                            <span className="w-5 shrink-0 text-slate-500">
-                              {String(index + 1).padStart(2, "0")}
-                            </span>
-                            <span className="min-w-0 flex-1 truncate">
-                              {section.title || "Untitled section"}
-                            </span>
-                            <span className="shrink-0 text-slate-500">
-                              {LANDING_SECTION_TYPES.find(
-                                (item) => item.type === section.type,
-                              )?.label}
-                            </span>
-                          </button>
+                          <div key={section.id} className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              draggable
+                              title="Drag to reorder"
+                              onDragStart={(event) => {
+                                event.dataTransfer.effectAllowed = "move"
+                                event.dataTransfer.setData("text/plain", section.id)
+                              }}
+                              onDragOver={(event) => {
+                                event.preventDefault()
+                                event.dataTransfer.dropEffect = "move"
+                              }}
+                              onDrop={(event) => {
+                                event.preventDefault()
+                                const sourceId =
+                                  event.dataTransfer.getData("text/plain")
+                                if (sourceId && sourceId !== section.id) {
+                                  reorderSections(sourceId, section.id)
+                                }
+                              }}
+                              aria-pressed={selectedSectionId === section.id}
+                              onClick={() => {
+                                setSelectedSectionId(section.id)
+                                setRibbonPanel("block")
+                              }}
+                              className={`flex min-h-10 min-w-0 flex-1 cursor-grab items-center gap-3 rounded-md px-2.5 text-left text-xs transition-colors active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
+                                selectedSectionId === section.id
+                                  ? "bg-cyan-400/10 text-cyan-100"
+                                  : "text-slate-300 hover:bg-slate-900"
+                              }`}
+                            >
+                              <GripVertical
+                                className="size-4 shrink-0 text-slate-500"
+                                aria-hidden="true"
+                              />
+                              <span className="w-5 shrink-0 text-slate-500">
+                                {String(index + 1).padStart(2, "0")}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate">
+                                {section.title || "Untitled section"}
+                              </span>
+                              <span className="shrink-0 text-slate-500">
+                                {LANDING_SECTION_TYPES.find(
+                                  (item) => item.type === section.type,
+                                )?.label}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`${collapsedSectionIds.includes(section.id) ? "Expand" : "Collapse"} ${section.title || "untitled section"} in preview`}
+                              aria-expanded={!collapsedSectionIds.includes(
+                                section.id,
+                              )}
+                              onClick={() => toggleSectionCollapse(section.id)}
+                              className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+                            >
+                              {collapsedSectionIds.includes(section.id) ? (
+                                <ChevronRight className="size-4" aria-hidden="true" />
+                              ) : (
+                                <ChevronDown className="size-4" aria-hidden="true" />
+                              )}
+                            </button>
+                          </div>
                         ))}
                       </div>
                     </section>
@@ -728,6 +1293,26 @@ export function LandingPageEditor() {
                           className="min-h-10 rounded-md border border-slate-700 px-3 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
                         >
                           Move down
+                        </button>
+                        <button
+                          type="button"
+                          onClick={duplicateSelectedSection}
+                          disabled={content.sections.length >= 30}
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-slate-700 px-3 text-xs text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+                        >
+                          <Copy className="size-3.5" aria-hidden="true" />
+                          Duplicate
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleSectionCollapse(selectedSection.id)
+                          }
+                          className="min-h-10 rounded-md border border-slate-700 px-3 text-xs text-slate-200 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+                        >
+                          {collapsedSectionIds.includes(selectedSection.id)
+                            ? "Expand preview"
+                            : "Collapse preview"}
                         </button>
                         <button
                           type="button"
@@ -873,12 +1458,70 @@ export function LandingPageEditor() {
                                 className="sr-only"
                               />
                             </label>
+                            <button
+                              type="button"
+                              disabled={mediaLibraryLoading}
+                              onClick={() => void openMediaLibrary()}
+                              className="min-h-9 rounded-md border border-slate-700 px-3 text-xs text-slate-200 transition-colors hover:bg-slate-800 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+                            >
+                              {mediaLibraryLoading
+                                ? "Loading library…"
+                                : mediaLibraryOpen
+                                  ? "Close media library"
+                                  : "Browse media library"}
+                            </button>
+                            {mediaLibraryOpen ? (
+                              <div
+                                className="grid max-h-52 grid-cols-2 gap-2 overflow-y-auto rounded-md border border-slate-800 p-2"
+                                aria-label={`${mediaKind} library`}
+                              >
+                                {mediaLibrary.length === 0 ? (
+                                  <p className="col-span-2 py-4 text-center text-xs text-slate-500">
+                                    No uploaded {mediaKind}s found.
+                                  </p>
+                                ) : (
+                                  mediaLibrary.map((asset) => (
+                                    <button
+                                      key={asset.url}
+                                      type="button"
+                                      onClick={() => selectMediaAsset(asset)}
+                                      className="overflow-hidden rounded-md border border-slate-800 text-left text-xs text-slate-300 transition-colors hover:border-cyan-400/60 hover:bg-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+                                    >
+                                      {mediaKind === "image" ? (
+                                        <Image
+                                          src={asset.url}
+                                          alt=""
+                                          width={240}
+                                          height={120}
+                                          unoptimized
+                                          className="h-20 w-full object-cover"
+                                        />
+                                      ) : (
+                                        <video
+                                          src={asset.url}
+                                          preload="metadata"
+                                          aria-hidden="true"
+                                          className="h-20 w-full object-cover"
+                                        />
+                                      )}
+                                      <span className="block truncate px-2 py-1.5">
+                                        {asset.name}
+                                      </span>
+                                    </button>
+                                  ))
+                                )}
+                              </div>
+                            ) : null}
                             {selectedSection.mediaUrl ? (
                               <div className="space-y-2">
                                 {mediaKind === "image" ? (
                                   <Image
                                     src={selectedSection.mediaUrl}
-                                    alt={selectedSection.title || "Uploaded page media"}
+                                    alt={
+                                      selectedSection.mediaAlt ||
+                                      selectedSection.title ||
+                                      "Uploaded page media"
+                                    }
                                     width={1200}
                                     height={800}
                                     unoptimized
@@ -892,6 +1535,62 @@ export function LandingPageEditor() {
                                     className="max-h-32 w-full rounded-md bg-black"
                                   />
                                 )}
+                                {mediaKind === "image" ? (
+                                  <>
+                                    <label className="block space-y-1.5 text-xs text-slate-300">
+                                      Image alt text
+                                      <input
+                                        className={fieldClassName}
+                                        maxLength={200}
+                                        value={selectedSection.mediaAlt ?? ""}
+                                        placeholder="Describe the image"
+                                        onChange={(event) =>
+                                          updateSection(selectedSection.id, {
+                                            mediaAlt: event.target.value,
+                                          })
+                                        }
+                                      />
+                                    </label>
+                                    {selectedSection.type === "image" ? (
+                                      <div className="space-y-3 rounded-md border border-slate-800 p-3">
+                                        <label className="block space-y-2 text-xs text-slate-300">
+                                          Horizontal crop
+                                          <Slider
+                                            min={0}
+                                            max={100}
+                                            step={1}
+                                            value={[
+                                              selectedSection.mediaPositionX ?? 50,
+                                            ]}
+                                            onValueChange={(values) =>
+                                              updateSection(selectedSection.id, {
+                                                mediaPositionX: values[0] ?? 50,
+                                              })
+                                            }
+                                            aria-label="Image horizontal crop"
+                                          />
+                                        </label>
+                                        <label className="block space-y-2 text-xs text-slate-300">
+                                          Vertical crop
+                                          <Slider
+                                            min={0}
+                                            max={100}
+                                            step={1}
+                                            value={[
+                                              selectedSection.mediaPositionY ?? 50,
+                                            ]}
+                                            onValueChange={(values) =>
+                                              updateSection(selectedSection.id, {
+                                                mediaPositionY: values[0] ?? 50,
+                                              })
+                                            }
+                                            aria-label="Image vertical crop"
+                                          />
+                                        </label>
+                                      </div>
+                                    ) : null}
+                                  </>
+                                ) : null}
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -957,26 +1656,88 @@ export function LandingPageEditor() {
             </div>
           ) : null}
         </aside>
-        <div className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40 p-2">
+        {ribbonPanel ? (
           <div
-            className={`h-full overflow-auto ${
+            role="separator"
+            aria-label="Resize editor sidebar"
+            aria-orientation="vertical"
+            aria-valuemin={288}
+            aria-valuemax={640}
+            aria-valuenow={Math.round(
+              editorPanelWidth ?? measuredEditorPanelWidth,
+            )}
+            aria-valuetext={`${Math.round(editorPanelWidth ?? measuredEditorPanelWidth)} pixels`}
+            tabIndex={0}
+            onPointerDown={startEditorPanelResize}
+            onPointerMove={resizeEditorPanel}
+            onPointerUp={stopEditorPanelResize}
+            onPointerCancel={stopEditorPanelResize}
+            onLostPointerCapture={stopEditorPanelResize}
+            onKeyDown={handleEditorPanelResizeKeyDown}
+            className="hidden w-2 shrink-0 cursor-col-resize touch-none items-center justify-center rounded-full text-slate-600 hover:bg-slate-800 hover:text-cyan-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 md:flex"
+          >
+            <span className="h-8 w-0.5 rounded-full bg-current" aria-hidden="true" />
+          </div>
+        ) : null}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40 p-2">
+          <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-2 pb-2">
+            <div className="flex min-w-0 items-center gap-2 text-xs text-slate-400">
+              <span className="truncate">
+                {selectedSection
+                  ? `Selected: ${selectedSection.title || "Untitled section"}`
+                  : "Select a section in the preview"}
+              </span>
+              {selectedSection ? (
+                <button
+                  type="button"
+                  onClick={() => setRibbonPanel("block")}
+                  className="min-h-8 shrink-0 rounded-md bg-cyan-400/10 px-2.5 font-medium text-cyan-100 transition-colors hover:bg-cyan-400/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+                >
+                  Edit selected
+                </button>
+              ) : null}
+            </div>
+            <label className="flex w-60 min-w-0 shrink items-center gap-3 text-xs text-slate-400">
+              <span className="shrink-0 whitespace-nowrap">
+                Width {previewWidth}px
+              </span>
+              <Slider
+                min={320}
+                max={1600}
+                step={10}
+                value={[previewWidth]}
+                onValueChange={(values) =>
+                  changePreviewWidth(values[0] ?? previewWidth)
+                }
+                aria-label="Preview viewport width"
+                className="min-w-0 flex-1"
+              />
+            </label>
+          </div>
+          <div
+            ref={previewViewportRef}
+            className={`min-h-0 flex-1 overflow-auto ${
               previewMode === "mobile"
                 ? "rounded-xl bg-slate-950/70 p-4"
                 : "rounded-xl border border-slate-800 shadow-inner"
             }`}
           >
             <div
-              className={
+              style={{ width: `${previewWidth}px`, zoom: previewScale }}
+              className={`mx-auto min-h-full shrink-0 ${
                 previewMode === "mobile"
-                  ? "mx-auto min-h-full w-full max-w-[390px] overflow-hidden rounded-[2rem] border-[6px] border-slate-700 shadow-2xl"
-                  : "min-h-full"
-              }
+                  ? "overflow-hidden rounded-[2rem] border-[6px] border-slate-700 shadow-2xl"
+                  : ""
+              }`}
             >
               <LandingPageRenderer
                 content={content}
                 editable
                 previewMode={previewMode}
+                previewWidth={previewWidth}
+                previewScale={previewScale}
                 selectedSectionId={selectedSectionId}
+                collapsedSectionIds={collapsedSectionIds}
                 onSelectSection={setSelectedSectionId}
                 onUpdateSection={updateSection}
                 onOpenBlockEditor={(id) => {
@@ -991,23 +1752,70 @@ export function LandingPageEditor() {
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500">
-        <span>
-          {isDirty ? "Unsaved changes" : "Draft is up to date"}
-          {savedContent.sections.length > 0
-            ? ` | ${content.sections.length} sections`
-            : ""}
+        <span role="status" aria-live="polite">
+          {autoSaveStatus === "saving"
+            ? "Auto-saving…"
+            : autoSaveStatus === "error"
+              ? "Auto-save failed"
+              : isDirty
+                ? "Changes pending"
+                : "Draft saved"}
+          {` | ${content.sections.length} sections`}
         </span>
-        <span>
-          {activeDraftId
-            ? "Saving updates this saved draft in place."
-            : "Saving a private draft keeps changes off the public site."}{" "}
-          Publishing live updates the public homepage immediately.
+        <span className="min-w-0 break-words">
+          Changes auto-save privately. Review before publishing them live.
         </span>
-        <span className="basis-full text-slate-400">
-          Double-click text to edit, or focus it and press Enter. Enter saves;
-          Ctrl/⌘+Enter saves multiline text; Esc cancels; clicking away saves.
+        <span className="basis-full break-words text-slate-400">
+          Select a section and choose Edit selected. Undo/redo: Ctrl/⌘+Z and
+          Ctrl/⌘+Shift+Z. Inline text: double-click or press Enter.
         </span>
       </div>
+      <AlertDialog
+        open={pendingConfirmation !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingConfirmation(null)
+        }}
+      >
+        <AlertDialogContent className="border-0 bg-slate-900 text-slate-100 ring-1 ring-slate-700/80">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingConfirmation === "publish"
+                ? "Review before publishing?"
+                : "Remove this section?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-400">
+              {pendingConfirmation === "publish"
+                ? `This will save and publish ${content.sections.length} section${content.sections.length === 1 ? "" : "s"} to the public homepage.`
+                : "This removes the selected section from the page. You can restore it with Undo."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="border-slate-800 bg-slate-950/50">
+            <AlertDialogCancel className="border-slate-700 bg-transparent text-slate-300 hover:bg-slate-800 hover:text-slate-100">
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className={
+                pendingConfirmation === "publish"
+                  ? "bg-lime-400 text-slate-950 hover:bg-lime-300"
+                  : "bg-rose-500 text-white hover:bg-rose-400"
+              }
+              onClick={(event) => {
+                event.preventDefault()
+                if (pendingConfirmation === "publish") {
+                  setPendingConfirmation(null)
+                  void handleSave(true)
+                } else {
+                  confirmRemoveSelectedSection()
+                }
+              }}
+            >
+              {pendingConfirmation === "publish"
+                ? "Publish changes"
+                : "Remove section"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog
         open={pendingNavigation !== null}
         onOpenChange={(open) => {
@@ -1016,10 +1824,10 @@ export function LandingPageEditor() {
       >
         <AlertDialogContent className="border-0 bg-slate-900 text-slate-100 ring-1 ring-slate-700/80">
           <AlertDialogHeader>
-            <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+            <AlertDialogTitle>Leave the editor?</AlertDialogTitle>
             <AlertDialogDescription className="text-slate-400">
-              Your unsaved changes will be lost. Save a private draft to keep
-              them off the public site, or publish live to update the homepage.
+              Changes already auto-saved will remain private. Any changes still
+              waiting to save will be lost if you leave.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="border-slate-800 bg-slate-950/50">

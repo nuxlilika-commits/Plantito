@@ -13,6 +13,11 @@ export type LandingPageDraftVersion = {
   updatedAt: string
 }
 
+export type LandingMediaAsset = {
+  name: string
+  url: string
+}
+
 export async function loadLandingDraft(): Promise<LandingPageContent> {
   const supabase = getSupabaseBrowserClient()
   const { data: draft, error: draftError } = await supabase
@@ -215,4 +220,23 @@ export async function uploadLandingMedia(
   })
   if (error) throw new Error(error.message)
   return supabase.storage.from(bucket).getPublicUrl(data.path).data.publicUrl
+}
+
+export async function listLandingMedia(
+  kind: "image" | "video",
+): Promise<LandingMediaAsset[]> {
+  const bucket =
+    kind === "image" ? "landing-page-images" : "landing-page-videos"
+  const storage = getSupabaseBrowserClient().storage.from(bucket)
+  const { data, error } = await storage.list("", {
+    limit: 50,
+    sortBy: { column: "created_at", order: "desc" },
+  })
+  if (error) throw new Error(error.message)
+  return (data ?? [])
+    .filter((asset) => asset.id !== null)
+    .map((asset) => ({
+      name: asset.name,
+      url: storage.getPublicUrl(asset.name).data.publicUrl,
+    }))
 }
