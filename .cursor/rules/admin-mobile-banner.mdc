@@ -1,0 +1,27 @@
+---
+description: Do not change the admin mobile banner until the user explicitly says so
+globs: components/admin/admin-page-banner.tsx,components/admin/banners/**
+alwaysApply: true
+---
+
+# Admin mobile banner — locked
+
+The **current mobile admin banner implementation is approved**. Do not change it until the user explicitly says you may.
+
+## Locked (mobile only)
+
+- The `md:hidden` mobile branch in `components/admin/admin-page-banner.tsx`
+- Mobile creatives: `overview.jpg`, `packages.jpg`, `payment.jpg`, `members.jpg`, `deposit.jpg`, `withdrawal.jpg`, `activity.jpg`, `settings.jpg`
+- Mobile display: full-width, natural aspect `h-auto w-full`, rounded frame
+- Do **not** swap mobile art to `shared.jpg` or any new asset
+
+## Allowed without asking
+
+- Desktop-only (`md:block` / `hidden md:…`) banner changes that leave the mobile branch untouched
+
+## Allowed only when the user explicitly asks
+
+- Any edit to the mobile branch, mobile assets, mobile crop/zoom/sizing
+- Replacing or removing the locked mobile creatives
+
+If a task would affect mobile and the user has not clearly authorized it, skip that part and ask first.

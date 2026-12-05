@@ -1,0 +1,430 @@
+.plant-growth {
+  position: relative;
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* Own compositor layer above the animated plant SVG. */
+.plant-claim-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  overflow: visible;
+  pointer-events: none;
+  contain: layout style;
+  transform: translateZ(0);
+}
+
+.plant-growth-stage {
+  position: relative;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.plant-growth-visual {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.plant-growth svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.plant-species {
+  /* Keep SVG attribute transforms intact — no CSS transform here. */
+}
+
+.plant-vine {
+  animation: leaf-fade 700ms ease-out;
+}
+
+.plant-thorns {
+  opacity: 0.92;
+}
+
+.plant-growth--sprout,
+.plant-growth--thornling,
+.plant-growth--bloom,
+.plant-growth--aloe,
+.plant-growth--clover,
+.plant-growth--ivy,
+.plant-growth--cactus,
+.plant-growth--monstera,
+.plant-growth--sunflower,
+.plant-growth--eden,
+.plant-growth--fern,
+.plant-growth--bamboo,
+.plant-growth--lavender,
+.plant-growth--jade,
+.plant-growth--orchid {
+  /* Avoid CSS drop-shadow on the SVG — it doubles as a detached “floating” rim/leaf ghost. */
+  filter: none;
+}
+
+.plant-growth--bloom {
+  filter: saturate(1.06);
+}
+
+.plant-growth--sunflower,
+.plant-growth--eden,
+.plant-growth--orchid,
+.plant-growth--lavender {
+  filter: saturate(1.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plant-stem,
+  .plant-leaf,
+  .plant-thorns,
+  .plant-vine {
+    animation: none;
+  }
+}
+
+.plant-claim-bubble {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  translate: -50% -50%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 0;
+  background: radial-gradient(
+    circle at 30% 25%,
+    rgba(255, 255, 255, 0.55),
+    rgba(163, 230, 53, 0.95) 45%,
+    rgba(34, 197, 94, 0.95) 100%
+  );
+  color: #0f172a;
+  box-shadow:
+    0 8px 20px rgba(132, 204, 22, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  pointer-events: auto;
+  /* Individual transform props so float / hover / pop don't fight. */
+  animation: claim-float 2.8s ease-in-out infinite;
+  will-change: translate, scale, opacity;
+  backface-visibility: hidden;
+  transition:
+    scale 160ms ease,
+    opacity 160ms ease;
+}
+
+.plant-claim-bubble:hover {
+  scale: 1.06;
+}
+
+.plant-claim-bubble:active {
+  scale: 0.96;
+}
+
+.plant-claim-bubble--sm {
+  width: 2rem;
+  height: 2rem;
+  animation-delay: 0.1s;
+}
+
+.plant-claim-bubble--md {
+  width: 2.35rem;
+  height: 2.35rem;
+  animation-delay: 0.35s;
+}
+
+.plant-claim-bubble--lg {
+  width: 2.75rem;
+  height: 2.75rem;
+  animation-delay: 0.55s;
+}
+
+.plant-claim-bubble__value {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.52rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.plant-claim-bubble--md .plant-claim-bubble__value {
+  font-size: 0.56rem;
+}
+
+.plant-claim-bubble--lg .plant-claim-bubble__value {
+  font-size: 0.6rem;
+}
+
+.plant-claim-bubble--enter {
+  animation:
+    claim-spawn 480ms cubic-bezier(0.22, 1.2, 0.36, 1) both,
+    claim-float 2.8s ease-in-out 480ms infinite;
+}
+
+.plant-claim-bubble--pop {
+  animation: claim-pop 320ms ease-out forwards;
+  pointer-events: none;
+}
+
+.plant-claim-notice {
+  position: absolute;
+  z-index: 2;
+  translate: -50% -50%;
+  pointer-events: none;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: #ecfccb;
+  text-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.85),
+    0 0 12px rgba(163, 230, 53, 0.45);
+  animation: claim-notice 900ms ease-out forwards;
+}
+
+.plant-claim-notice--err {
+  color: #fecaca;
+  text-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.85),
+    0 0 12px rgba(248, 113, 113, 0.35);
+}
+
+.plant-tap-bubble {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  /* Finger-friendly target (~48px+) matching the visible bubble. */
+  width: 3rem;
+  height: 3rem;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.plant-tap-bubble--md {
+  width: 3.35rem;
+  height: 3.35rem;
+}
+
+.plant-tap-bubble--lg {
+  width: 3.7rem;
+  height: 3.7rem;
+}
+
+.plant-tap-bubble__face {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle at 30% 25%,
+    rgba(255, 255, 255, 0.55),
+    rgba(34, 211, 238, 0.95) 42%,
+    rgba(163, 230, 53, 0.95) 100%
+  );
+  color: #0f172a;
+  box-shadow:
+    0 8px 18px rgba(34, 211, 238, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+  animation: claim-float 2.8s ease-in-out infinite;
+}
+
+.plant-tap-bubble--enter .plant-tap-bubble__face {
+  animation:
+    tap-bubble-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    claim-float 2.8s ease-in-out 480ms infinite;
+}
+
+@keyframes tap-bubble-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.15) translateY(14px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.plant-tap-bubble__hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.plant-tap-bubble__hit:focus-visible {
+  outline: 2px solid rgba(34, 211, 238, 0.9);
+  outline-offset: 3px;
+}
+
+.plant-tap-bubble__value {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.plant-tap-bubble__hint {
+  margin-top: 0.12rem;
+  font-size: 0.5rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.plant-tap-bubble--pop {
+  pointer-events: none;
+}
+
+.plant-tap-bubble--pop .plant-tap-bubble__hit {
+  pointer-events: none;
+}
+
+.plant-tap-bubble--pop .plant-tap-bubble__face {
+  animation: claim-pop 320ms ease-out forwards;
+}
+
+@keyframes claim-float {
+  0%,
+  100% {
+    translate: -50% -50%;
+  }
+  50% {
+    translate: -50% calc(-50% - 6px);
+  }
+}
+
+@keyframes claim-spawn {
+  0% {
+    opacity: 0;
+    translate: -50% calc(-50% + 18px);
+    scale: 0.15;
+  }
+  65% {
+    opacity: 1;
+    translate: -50% calc(-50% - 4px);
+    scale: 1.12;
+  }
+  100% {
+    opacity: 1;
+    translate: -50% -50%;
+    scale: 1;
+  }
+}
+
+@keyframes claim-pop {
+  0% {
+    opacity: 1;
+    scale: 1;
+  }
+  60% {
+    opacity: 0.85;
+    scale: 1.35;
+  }
+  100% {
+    opacity: 0;
+    scale: 0.2;
+  }
+}
+
+@keyframes claim-notice {
+  0% {
+    opacity: 0;
+    translate: -50% calc(-50% + 6px);
+    scale: 0.85;
+  }
+  18% {
+    opacity: 1;
+    translate: -50% -50%;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: -50% calc(-50% - 28px);
+    scale: 1.05;
+  }
+}
+
+/* Entrance fades are owned by PlantPart / PlantStem (Motion). */
+
+.plant-progress-label {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.65;
+  margin-top: -8px;
+}
+
+.plant-species-label {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgb(203 213 225);
+}
+
+/* Soft fade fallback for thorns not wrapped in PlantPart. */
+.plant-thorns {
+  animation: plant-part-fade 480ms ease-out both;
+}
+
+@keyframes plant-part-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes stem-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes leaf-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
