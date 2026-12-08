@@ -32,7 +32,7 @@ export default function UserSettingsPage() {
     try {
       await signOutCurrentBrowserAccount()
       setConfirmOpen(false)
-      router.replace("/user/auth/login")
+      router.replace("/user")
       router.refresh()
     } catch (error) {
       toast.error("Unable to sign out", {
@@ -54,6 +54,7 @@ export default function UserSettingsPage() {
             hideAvatar
             flush
             showBottomRule
+            showServiceCenter={false}
             backHref="/user/profile"
             backLabel="Back to profile"
             title="Settings"

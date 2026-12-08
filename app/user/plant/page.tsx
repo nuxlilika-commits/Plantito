@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { History } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -18,6 +17,7 @@ import {
   type CarouselApi,
 } from "@/components/ui/carousel"
 import { useMemberPlant } from "@/components/user/member-plant-context"
+import { cancelHarvestNotification } from "@/lib/harvest-notifications"
 import { claimPlantEarnings } from "@/lib/supabase/data"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
@@ -180,6 +180,7 @@ export default function PlantPage() {
     async (purchaseId: string): Promise<ClaimBubbleResult> => {
       try {
         const amount = await claimPlantEarnings(purchaseId)
+        void cancelHarvestNotification(purchaseId)
         const formatted = new Intl.NumberFormat("en-PH", {
           style: "currency",
           currency: "PHP",
@@ -236,21 +237,7 @@ export default function PlantPage() {
       gap="md"
       bodyClassName="min-h-0 overflow-hidden"
       header={
-        <UserPageHeader
-          hideAvatar
-          flush
-          showBottomRule
-          rightAction={
-            <Link
-              href="/user/transaction/earnings"
-              aria-label="Claimed earnings"
-              title="Claimed earnings"
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-900/70 text-slate-300 ring-1 ring-slate-700/70 transition-colors hover:bg-slate-700 hover:text-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400/50"
-            >
-              <History className="size-4" aria-hidden />
-            </Link>
-          }
-        />
+        <UserPageHeader hideAvatar flush showBottomRule />
       }
     >
       {otherSessions.length > 0 ? (

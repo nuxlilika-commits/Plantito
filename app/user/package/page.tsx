@@ -96,28 +96,22 @@ function PlantPackageCard({
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_35%,rgba(79,111,65,0.18),transparent_62%)]"
         />
-        <h3
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-1/2 z-0 -translate-y-[58%] px-3 text-center text-[clamp(2.75rem,14vw,4.25rem)] leading-none font-black tracking-[-0.04em] text-slate-100/[0.08] uppercase select-none"
-        >
+        <span className="sr-only">
           {board.species.name}
-        </h3>
-        <span className="sr-only">{board.species.name}</span>
-        {promo ? (
-          <span className="absolute top-3 left-3 z-10 inline-flex max-w-[60%] items-center rounded-md bg-amber-100 px-1.5 py-1 text-[10px] font-semibold tracking-wide text-amber-900 ring-1 ring-amber-500/40">
-            <span className="truncate">{promo}</span>
-          </span>
-        ) : null}
-        {pkg ? (
-          <span
-            className="absolute top-3 right-3 z-10 inline-flex items-center rounded-full bg-slate-950/80 px-2 py-1 text-[11px] font-semibold tabular-nums text-lime-300 ring-1 ring-lime-400/30"
-            title={`${pkg.earningsPercent}% earnings`}
+          {promo ? `, ${promo}` : ""}
+          {pkg ? `, +${pkg.earningsPercent}% earnings` : ""}
+        </span>
+
+        {!promo ? (
+          <h3
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-1/2 z-0 -translate-y-[58%] px-3 text-center text-[clamp(2.75rem,14vw,4.25rem)] leading-none font-black tracking-[-0.04em] text-slate-100/[0.08] uppercase select-none"
           >
-            +{pkg.earningsPercent}%
-          </span>
+            {board.species.name}
+          </h3>
         ) : null}
 
-        <div className="relative z-[1] mx-auto flex h-[11.5rem] w-full max-w-[15rem] items-end justify-center">
+        <div className="relative z-0 mx-auto flex h-[11.5rem] w-full max-w-[15rem] items-end justify-center">
           <PlantMatureImage
             species={board.species}
             className="h-full w-auto max-w-full drop-shadow-[0_18px_28px_rgba(31,44,28,0.28)]"
@@ -125,6 +119,29 @@ function PlantPackageCard({
             sizes="240px"
           />
         </div>
+
+        {promo ? (
+          <>
+            <div aria-hidden className="absolute inset-0 z-10 bg-black/55" />
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-1 px-4 text-center">
+              <span className="max-w-full truncate text-sm font-semibold tracking-wide text-amber-50 uppercase">
+                {promo}
+              </span>
+              {pkg ? (
+                <span className="font-brand text-3xl font-bold tabular-nums tracking-tight text-lime-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                  +{pkg.earningsPercent}%
+                </span>
+              ) : null}
+            </div>
+          </>
+        ) : pkg ? (
+          <span
+            className="absolute top-3 right-3 z-10 inline-flex items-center rounded-full bg-slate-950/55 px-2 py-1 text-[11px] font-semibold tabular-nums text-lime-300 ring-1 ring-lime-400/30 backdrop-blur-[2px]"
+            title={`${pkg.earningsPercent}% earnings`}
+          >
+            +{pkg.earningsPercent}%
+          </span>
+        ) : null}
       </div>
 
       <div className="space-y-3 px-4 pt-3 pb-4">

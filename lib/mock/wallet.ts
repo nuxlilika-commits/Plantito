@@ -45,6 +45,7 @@ export type WalletProfile = {
   memberName: string
   username: string
   accountId: string
+  avatarUrl?: string | null
 }
 
 export type WalletState = WalletProfile & {

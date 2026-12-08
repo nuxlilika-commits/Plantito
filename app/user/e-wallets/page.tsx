@@ -12,9 +12,8 @@ import { toast } from "sonner"
 import { PaymentModeIcon } from "@/components/payment-mode-icon"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { ProfileChromeHeader } from "@/components/user/profile-chrome-header"
 import { UserPageFrame } from "@/components/user/user-page-frame"
-import { UserPageHeader } from "@/components/user/user-page-header"
 import {
   PAYMENT_KIND_OPTIONS as EWALLET_KIND_OPTIONS,
   type PaymentKind,
@@ -103,50 +102,37 @@ export default function UserEWalletsPage() {
 
   return (
     <UserPageFrame
-      gap="lg"
+      gap="none"
       withBottomNav={false}
+      bodyClassName="!px-0 !pt-0"
       header={
-        <UserPageHeader
-          hideAvatar
-          flush
-          showBottomRule
+        <ProfileChromeHeader
+          title="My e-wallets"
           backHref="/user/profile"
           backLabel="Back to profile"
-          title="My e-wallets"
+          right={
+            <button
+              type="button"
+              onClick={() => setAdding((open) => !open)}
+              aria-label={adding ? "Close add form" : "Add e-wallet"}
+              className="inline-flex size-10 items-center justify-center rounded-full text-slate-950/85 transition-colors hover:bg-slate-950/10"
+            >
+              <Plus className="size-5" aria-hidden />
+            </button>
+          }
         />
       }
     >
-      <section className="space-y-4" aria-labelledby="ewallets-heading">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2
-              id="ewallets-heading"
-              className="text-sm font-semibold text-slate-100"
-            >
-              Saved destinations
-            </h2>
-            <p className="mt-1 text-xs text-slate-400">
-              Used when you withdraw earnings to GCash, Maya, or a bank account.
-            </p>
-          </div>
-          <Button
-            type="button"
-            onClick={() => setAdding((open) => !open)}
-            className="h-9 shrink-0 gap-1.5 bg-lime-400 px-3 text-xs font-semibold text-slate-950 hover:bg-lime-300"
-          >
-            <Plus className="size-3.5" aria-hidden />
-            {adding ? "Close" : "Add"}
-          </Button>
-        </div>
+      <div className="flex flex-1 flex-col gap-4 px-5 pt-5 pb-8">
+        <p className="text-xs leading-relaxed text-slate-500">
+          Saved payout destinations for withdrawals to GCash, Maya, or bank.
+        </p>
 
         {adding ? (
           <form
             onSubmit={onAddEwallet}
-            className="space-y-3 rounded-xl bg-slate-800/45 p-4 ring-1 ring-slate-700/50"
+            className="space-y-2.5 rounded-2xl bg-slate-800/70 px-3.5 py-3"
           >
-            <p className="text-[11px] font-medium tracking-[0.14em] text-slate-500 uppercase">
-              New e-wallet
-            </p>
             <div className="grid grid-cols-3 gap-1.5">
               {EWALLET_KIND_OPTIONS.map((option) => {
                 const selectedKind = newKind === option.value
@@ -156,59 +142,43 @@ export default function UserEWalletsPage() {
                     type="button"
                     onClick={() => setNewKind(option.value)}
                     className={cn(
-                      "flex flex-col items-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-medium ring-1 transition-colors",
+                      "flex flex-col items-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition-colors",
                       selectedKind
-                        ? "bg-lime-400 text-slate-950 ring-lime-300/50"
-                        : "bg-slate-900/60 text-slate-400 ring-slate-800 hover:text-slate-200",
+                        ? "bg-lime-400 text-slate-950"
+                        : "bg-slate-950/40 text-slate-400 hover:text-slate-200",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "flex size-8 items-center justify-center rounded-lg bg-white",
-                        !selectedKind && "opacity-90",
-                      )}
-                    >
-                      <PaymentModeIcon kind={option.value} size="sm" />
+                    <span className="flex size-11 items-center justify-center rounded-xl bg-white">
+                      <PaymentModeIcon kind={option.value} size="md" />
                     </span>
                     {option.label}
                   </button>
                 )
               })}
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="ew-name" className="text-xs text-slate-500">
-                Account name
-              </Label>
-              <Input
-                id="ew-name"
-                value={newAccountName}
-                onChange={(event) => setNewAccountName(event.target.value)}
-                placeholder="Name registered on the e-wallet"
-                className="h-10 border-slate-700 bg-slate-900/70 text-slate-50"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="ew-number" className="text-xs text-slate-500">
-                Mobile / account number
-              </Label>
-              <Input
-                id="ew-number"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                autoComplete="tel"
-                value={newAccountNumber}
-                onChange={(event) =>
-                  setNewAccountNumber(event.target.value.replace(/\D/g, ""))
-                }
-                placeholder="09175520148"
-                className="h-10 border-slate-700 bg-slate-900/70 font-mono text-slate-50"
-              />
-              <p className="text-[11px] text-slate-500">Numbers only</p>
-            </div>
+            <Input
+              id="ew-name"
+              value={newAccountName}
+              onChange={(event) => setNewAccountName(event.target.value)}
+              placeholder="Account name"
+              className="h-10 border-0 bg-slate-950/45 text-slate-50 shadow-none focus-visible:ring-1 focus-visible:ring-lime-400/40"
+            />
+            <Input
+              id="ew-number"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              autoComplete="tel"
+              value={newAccountNumber}
+              onChange={(event) =>
+                setNewAccountNumber(event.target.value.replace(/\D/g, ""))
+              }
+              placeholder="Mobile number"
+              className="h-10 border-0 bg-slate-950/45 font-mono text-slate-50 shadow-none focus-visible:ring-1 focus-visible:ring-lime-400/40"
+            />
             <Button
               type="submit"
               disabled={saving}
-              className="h-10 w-full bg-cyan-400 font-medium text-slate-950 hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
+              className="h-10 w-full bg-lime-400 font-medium text-slate-950 hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving ? "Saving…" : "Save e-wallet"}
             </Button>
@@ -216,28 +186,28 @@ export default function UserEWalletsPage() {
         ) : null}
 
         {loading ? (
-          <p className="rounded-xl bg-slate-800/40 px-4 py-6 text-center text-sm text-slate-500 ring-1 ring-slate-800/80">
+          <p className="rounded-2xl bg-slate-800/50 px-4 py-6 text-center text-sm text-slate-500">
             Loading e-wallets…
           </p>
         ) : error ? (
           <p
-            className="rounded-xl bg-rose-400/10 px-4 py-4 text-sm text-rose-200 ring-1 ring-rose-400/25"
+            className="rounded-2xl bg-rose-400/10 px-4 py-3.5 text-sm text-rose-200"
             role="alert"
           >
             {error}
           </p>
         ) : ewallets.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 rounded-xl bg-slate-800/40 px-4 py-8 text-center ring-1 ring-slate-800/80">
-            <WalletCards className="size-6 text-slate-500" aria-hidden />
+          <div className="flex flex-col items-center gap-2 rounded-2xl bg-slate-800/50 px-4 py-8 text-center">
+            <WalletCards className="size-5 text-slate-500" aria-hidden />
             <p className="text-sm font-medium text-slate-300">No e-wallet yet</p>
             <p className="text-xs text-slate-500">
-              Add GCash, Maya, or a bank account to receive cash outs.
+              Add GCash, Maya, or bank for withdrawals.
             </p>
             {!adding ? (
               <Button
                 type="button"
                 onClick={() => setAdding(true)}
-                className="mt-2 h-9 gap-1.5 bg-lime-400 px-3 text-xs font-semibold text-slate-950 hover:bg-lime-300"
+                className="mt-1 h-9 gap-1.5 bg-lime-400 px-3 text-xs font-semibold text-slate-950 hover:bg-lime-300"
               >
                 <Plus className="size-3.5" aria-hidden />
                 Add e-wallet
@@ -245,20 +215,23 @@ export default function UserEWalletsPage() {
             ) : null}
           </div>
         ) : (
-          <ul className="space-y-2">
-            {ewallets.map((wallet) => (
+          <ul className="overflow-hidden rounded-2xl bg-slate-800/70">
+            {ewallets.map((wallet, index) => (
               <li
                 key={wallet.id}
-                className="flex items-center gap-3 rounded-xl bg-slate-800/45 px-3 py-3 ring-1 ring-slate-700/50"
+                className={cn(
+                  "flex items-center gap-3 px-3.5 py-3",
+                  index > 0 ? "border-t border-slate-700/60" : null,
+                )}
               >
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-[inset_0_0_0_1px_rgba(15,23,42,0.06)]">
-                  <PaymentModeIcon kind={wallet.kind} size="sm" />
+                <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-white">
+                  <PaymentModeIcon kind={wallet.kind} size="md" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-slate-100">
+                  <span className="block truncate text-sm font-semibold text-slate-50">
                     {wallet.name}
                   </span>
-                  <span className="mt-0.5 block truncate text-xs text-slate-500">
+                  <span className="mt-0.5 block truncate text-xs text-slate-400">
                     {wallet.accountName}
                   </span>
                   <span className="mt-0.5 block truncate font-mono text-[11px] tabular-nums text-slate-500">
@@ -269,7 +242,7 @@ export default function UserEWalletsPage() {
             ))}
           </ul>
         )}
-      </section>
+      </div>
     </UserPageFrame>
   )
 }

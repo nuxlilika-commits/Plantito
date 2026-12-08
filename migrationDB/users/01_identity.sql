@@ -71,6 +71,6 @@ create policy profiles_update_own_or_admin on public.profiles
   with check (id = (select auth.uid()) or (select public.is_admin()));
 
 grant select on public.profiles to authenticated;
-grant update (username, display_name, phone) on public.profiles to authenticated;
+grant update (username, display_name, phone, avatar_url) on public.profiles to authenticated;
 
 commit;

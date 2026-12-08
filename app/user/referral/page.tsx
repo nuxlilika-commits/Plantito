@@ -137,6 +137,7 @@ export default function ReferralPage() {
       gap="lg"
       header={
         <UserPageHeader
+          title="Referral"
           backHref="/user/profile"
           backLabel="Back to profile"
           hideAvatar

@@ -56,6 +56,7 @@ type ProfileRow = {
   username: string
   display_name: string
   phone: string | null
+  avatar_url: string | null
   role: "member" | "admin"
   status: string
   created_at: string
@@ -294,6 +295,7 @@ function mapTransaction(row: TransactionRow): WalletActivity {
 export async function updateMemberProfile(input: {
   displayName: string
   phone: string
+  avatarUrl?: string | null
 }) {
   const displayName = input.displayName.trim()
   if (!displayName || displayName.length > 100) {
@@ -305,15 +307,67 @@ export async function updateMemberProfile(input: {
   }
 
   const { supabase, userId } = await getAuthenticatedUserId()
+  const patch: {
+    display_name: string
+    phone: string | null
+    avatar_url?: string | null
+  } = {
+    display_name: displayName,
+    phone: phone || null,
+  }
+  if (input.avatarUrl !== undefined) {
+    patch.avatar_url = input.avatarUrl?.trim() || null
+  }
   const { error } = await supabase
     .from("profiles")
-    .update({
-      display_name: displayName,
-      phone: phone || null,
-    })
+    .update(patch)
     .eq("id", userId)
   raiseIfError(error)
   notifyAppDataUpdated()
+}
+
+const PROFILE_AVATAR_MAX_BYTES = 5 * 1024 * 1024
+const PROFILE_AVATAR_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+] as const
+
+export async function uploadMemberAvatar(file: File): Promise<string> {
+  if (!PROFILE_AVATAR_TYPES.includes(file.type as (typeof PROFILE_AVATAR_TYPES)[number])) {
+    throw new Error("Choose a JPEG, PNG, WebP, GIF, or AVIF photo.")
+  }
+  if (file.size > PROFILE_AVATAR_MAX_BYTES) {
+    throw new Error("Profile photos must be 5 MB or smaller.")
+  }
+
+  const extensions: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/avif": "avif",
+  }
+  const { supabase, userId } = await getAuthenticatedUserId()
+  const path = `${userId}/avatar.${extensions[file.type]}`
+  const { data, error } = await supabase.storage
+    .from("profile-avatars")
+    .upload(path, file, {
+      cacheControl: "3600",
+      contentType: file.type,
+      upsert: true,
+    })
+  raiseIfError(error)
+  if (!data?.path) {
+    throw new Error("Avatar upload did not return a file path.")
+  }
+  const publicUrl = supabase.storage
+    .from("profile-avatars")
+    .getPublicUrl(data.path).data.publicUrl
+  // Bust CDN/browser cache after replace.
+  return `${publicUrl}?v=${Date.now()}`
 }
 
 export async function loadWalletState(): Promise<AuthenticatedWalletState> {
@@ -321,7 +375,9 @@ export async function loadWalletState(): Promise<AuthenticatedWalletState> {
   const [profileResult, walletResult, transactionsResult] = await Promise.all([
     supabase
       .from("profiles")
-      .select("id, username, display_name, phone, role, status, created_at, last_active_at")
+      .select(
+        "id, username, display_name, phone, avatar_url, role, status, created_at, last_active_at",
+      )
       .eq("id", userId)
       .single(),
     supabase
@@ -345,6 +401,7 @@ export async function loadWalletState(): Promise<AuthenticatedWalletState> {
     memberName: profile.display_name,
     username: profile.username,
     accountId: profile.id,
+    avatarUrl: profile.avatar_url,
     email,
     phone: profile.phone ?? "",
     status: normalizeMemberStatus(profile.status),

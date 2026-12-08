@@ -13,7 +13,7 @@ export const MEMBER_TAB_HREFS = [
   "/user/wallet",
   "/user/plant",
   "/user/transaction",
-  "/user/profile",
+  "/user/home",
 ] as const
 
 export const walletResource = createMemberResource(

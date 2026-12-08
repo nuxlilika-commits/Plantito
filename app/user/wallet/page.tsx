@@ -59,7 +59,7 @@ export default function WalletPage() {
     return (
       <UserPageFrame
         header={
-          <UserPageHeader hideAvatar flush showBottomRule />
+          <UserPageHeader hideAvatar flush />
         }
       >
         <p className="text-sm text-slate-500">Loading wallet…</p>
@@ -71,7 +71,7 @@ export default function WalletPage() {
     return (
       <UserPageFrame
         header={
-          <UserPageHeader hideAvatar flush showBottomRule />
+          <UserPageHeader hideAvatar flush />
         }
       >
         <p className="text-sm text-rose-300" role="alert">
@@ -87,18 +87,18 @@ export default function WalletPage() {
 
   return (
     <UserPageFrame
-      header={<UserPageHeader hideAvatar flush showBottomRule />}
+      header={<UserPageHeader hideAvatar flush />}
     >
       <section
         aria-label="Credits"
-        className="relative shrink-0 overflow-hidden rounded-[2rem] bg-gradient-to-br from-cyan-400 via-teal-400 to-lime-400 px-4 py-12 text-slate-950 shadow-[0_24px_48px_rgba(34,211,238,0.18)]"
+        className="relative shrink-0 overflow-hidden rounded-[2rem] bg-gradient-to-br from-cyan-400 via-teal-400 to-lime-400 px-4 pt-10 pb-4 text-slate-950 shadow-[0_24px_48px_rgba(34,211,238,0.18)]"
       >
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(255,255,255,0.35),transparent_55%)]"
         />
 
-        <div className="absolute left-3.5 top-3.5 z-10 flex items-center gap-2">
+        <div className="absolute top-3.5 left-3.5 z-10 flex items-center gap-2">
           <p className="text-sm font-medium text-slate-950/70">Credits</p>
           <button
             type="button"
@@ -115,7 +115,7 @@ export default function WalletPage() {
           </button>
         </div>
 
-        <div className="relative z-10 flex min-h-[7.5rem] items-center justify-center">
+        <div className="relative z-10 flex min-h-[6.5rem] items-center justify-center">
           <p
             aria-label={
               creditsHidden
@@ -135,39 +135,39 @@ export default function WalletPage() {
             )}
           </p>
         </div>
-      </section>
 
-      <section
-        aria-label="Wallet actions"
-        className="grid grid-cols-2 gap-3"
-      >
-        {walletActions.map((action) => {
-          const Icon = action.icon
-          return (
-            <Link
-              key={action.key}
-              href={action.href}
-              aria-disabled={!canPerformActions}
-              tabIndex={canPerformActions ? undefined : -1}
-              title={canPerformActions ? undefined : "Unavailable while account actions are disabled"}
-              onClick={(event) => {
-                if (!canPerformActions) event.preventDefault()
-              }}
-              className={`flex items-center justify-center gap-2.5 rounded-2xl px-4 py-3.5 text-sm font-medium ring-1 transition-colors ${
-                canPerformActions
-                  ? "bg-slate-800/70 text-slate-100 ring-slate-700/60 hover:bg-slate-800 hover:text-white active:scale-[0.98]"
-                  : "cursor-not-allowed bg-slate-900/70 text-slate-500 opacity-60 ring-slate-800"
-              }`}
-            >
-              <Icon
-                className="size-5 text-lime-300"
-                strokeWidth={2.25}
-                aria-hidden
-              />
-              {action.label}
-            </Link>
-          )
-        })}
+        <div
+          aria-label="Wallet actions"
+          className="relative z-10 mt-2 grid grid-cols-2 gap-2"
+        >
+          {walletActions.map((action) => {
+            const Icon = action.icon
+            return (
+              <Link
+                key={action.key}
+                href={action.href}
+                aria-disabled={!canPerformActions}
+                tabIndex={canPerformActions ? undefined : -1}
+                title={
+                  canPerformActions
+                    ? undefined
+                    : "Unavailable while account actions are disabled"
+                }
+                onClick={(event) => {
+                  if (!canPerformActions) event.preventDefault()
+                }}
+                className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${
+                  canPerformActions
+                    ? "bg-slate-950/15 text-slate-950 ring-1 ring-slate-950/15 hover:bg-slate-950/25 active:scale-[0.98]"
+                    : "cursor-not-allowed bg-slate-950/10 text-slate-950/45 ring-1 ring-slate-950/10"
+                }`}
+              >
+                <Icon className="size-4" strokeWidth={2.25} aria-hidden />
+                {action.label}
+              </Link>
+            )
+          })}
+        </div>
       </section>
 
       <section

@@ -13,10 +13,12 @@ import {
   armCapacitorSplashSafetyHide,
   hideCapacitorSplash,
 } from "@/lib/capacitor-splash"
+import { attachHarvestNotificationRouter } from "@/lib/harvest-notifications"
 import {
   MEMBER_TAB_HREFS,
   warmMemberDataCaches,
 } from "@/lib/member-data-warm"
+import { hidesUserBottomNav } from "@/lib/user-bottom-nav"
 import { getSafeUserRedirect } from "@/lib/supabase/redirect"
 import { useAppRole } from "@/lib/supabase/use-app-role"
 import { useLiveAppData } from "@/lib/supabase/use-live-app-data"
@@ -26,8 +28,14 @@ export function UserShell({ children }: { children: ReactNode }) {
   const router = useRouter()
   const authState = useAppRole()
   useLiveAppData(authState.status === "signed-in")
-  const isAuthRoute = pathname.startsWith("/user/auth")
-  const isAuthCallback = pathname === "/user/auth/callback"
+  const normalizedPath =
+    pathname.length > 1 && pathname.endsWith("/")
+      ? pathname.slice(0, -1)
+      : pathname
+  const isGuestLanding = normalizedPath === "/user"
+  const isAuthRoute = normalizedPath.startsWith("/user/auth")
+  const isPublicUserRoute = isAuthRoute || isGuestLanding
+  const isAuthCallback = normalizedPath === "/user/auth/callback"
 
   // Keep document theme in sync before paint so auth + member app share sage-garden.
   useLayoutEffect(() => {
@@ -53,6 +61,14 @@ export function UserShell({ children }: { children: ReactNode }) {
       return
     }
 
+    // Guest landing stays visible for members; only admins are bounced away.
+    if (isGuestLanding) {
+      if (authState.status === "signed-in" && authState.role === "admin") {
+        router.replace("/admin/overview")
+      }
+      return
+    }
+
     if (isAuthRoute && authState.status === "signed-in") {
       router.replace(
         authState.role === "admin"
@@ -61,27 +77,37 @@ export function UserShell({ children }: { children: ReactNode }) {
               new URLSearchParams(window.location.search).get("next"),
             ),
       )
-    } else if (!isAuthRoute && authState.status === "signed-out") {
+    } else if (!isPublicUserRoute && authState.status === "signed-out") {
       router.replace(`/user/auth/login?next=${encodeURIComponent(pathname)}`)
     } else if (
-      !isAuthRoute &&
+      !isPublicUserRoute &&
       authState.status === "signed-in" &&
       authState.role === "admin"
     ) {
       router.replace("/admin/overview")
     }
-  }, [authState, isAuthCallback, isAuthRoute, pathname, router])
+  }, [
+    authState,
+    isAuthCallback,
+    isAuthRoute,
+    isGuestLanding,
+    isPublicUserRoute,
+    pathname,
+    router,
+  ])
 
   // Instant Navigation requires `{children}` to stay in the tree. Cover the
   // segment with a same-theme overlay while auth is unresolved instead of
   // dropping the route page from render.
   const canRevealApp = isAuthCallback
     ? authState.status === "signed-in" || authState.status === "signed-out"
-    : isAuthRoute
-      ? authState.status === "signed-out"
-      : authState.status === "signed-in" && authState.role === "member"
+    : isGuestLanding
+      ? authState.status !== "error"
+      : isAuthRoute
+        ? authState.status === "signed-out"
+        : authState.status === "signed-in" && authState.role === "member"
   const isMemberApp =
-    !isAuthRoute &&
+    !isPublicUserRoute &&
     authState.status === "signed-in" &&
     authState.role === "member"
 
@@ -99,36 +125,44 @@ export function UserShell({ children }: { children: ReactNode }) {
     }
   }, [isMemberApp, router])
 
-  const hideBottomNav =
-    isAuthRoute ||
-    pathname.startsWith("/user/profile") ||
-    pathname.startsWith("/user/settings") ||
-    pathname.startsWith("/user/referral") ||
-    pathname.startsWith("/user/e-wallets") ||
-    pathname.startsWith("/user/payment") ||
-    pathname.startsWith("/user/wallet/deposit") ||
-    pathname.startsWith("/user/wallet/withdrawal")
+  useEffect(() => {
+    if (!isMemberApp) return
+    return attachHarvestNotificationRouter((href) => {
+      router.push(href)
+    })
+  }, [isMemberApp, router])
+
+  const hideBottomNav = hidesUserBottomNav(normalizedPath)
+  // Only reserve dock space when the nav is actually mounted. Keeps SSR and the
+  // first client paint aligned while auth is still "checking".
+  const dockBottomNav = canRevealApp && !hideBottomNav
 
   return (
     <MemberStatusProvider
       enabled={
         authState.status === "signed-in" &&
         authState.role === "member" &&
-        !isAuthRoute
+        !isPublicUserRoute
       }
     >
       <div
         data-theme="sage-garden"
         className="flex min-h-svh justify-center bg-slate-950"
       >
-        <div className="relative flex h-svh w-full max-w-[430px] flex-col overflow-hidden bg-slate-900 text-slate-100 shadow-[0_0_0_1px_rgba(130,167,103,0.28)]">
-          <MemberPlantProvider enabled={!isAuthRoute}>
+        <div
+          className={
+            isPublicUserRoute
+              ? "relative flex h-svh w-full max-w-[430px] flex-col overflow-hidden bg-white text-[#1a1a1a] shadow-[0_0_0_1px_rgba(130,167,103,0.28)]"
+              : "relative flex h-svh w-full max-w-[430px] flex-col overflow-hidden bg-slate-900 text-slate-100 shadow-[0_0_0_1px_rgba(130,167,103,0.28)]"
+          }
+        >
+          <MemberPlantProvider enabled={!isPublicUserRoute}>
             <div
               aria-hidden={!canRevealApp}
               className={
-                hideBottomNav
-                  ? "min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden"
-                  : "min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
+                dockBottomNav
+                  ? "min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
+                  : "min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden"
               }
               style={
                 canRevealApp
@@ -138,13 +172,13 @@ export function UserShell({ children }: { children: ReactNode }) {
             >
               {children}
             </div>
-            {hideBottomNav || !canRevealApp ? null : (
+            {dockBottomNav ? (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30">
                 <div className="pointer-events-auto">
                   <UserBottomNav />
                 </div>
               </div>
-            )}
+            ) : null}
           </MemberPlantProvider>
           {isMemberApp ? <HowItWorks /> : null}
           <Toaster

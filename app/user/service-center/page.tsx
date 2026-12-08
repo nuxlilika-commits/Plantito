@@ -3,8 +3,8 @@ import { connection } from "next/server"
 import { Suspense } from "react"
 
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
+import { ProfileChromeHeader } from "@/components/user/profile-chrome-header"
 import { UserPageFrame } from "@/components/user/user-page-frame"
-import { UserPageHeader } from "@/components/user/user-page-header"
 
 import { defaultServiceCenterFaqs, serviceCenterDestinations, type ServiceCenterFaq } from "./faq"
 import { getServiceCenterFaqs } from "./faq-source"
@@ -44,20 +44,23 @@ async function CurrentQuestions() {
 export default function ServiceCenterPage() {
   return (
     <UserPageFrame
+      gap="none"
+      withBottomNav={false}
+      bodyClassName="!px-0 !pt-0"
       header={
-        <UserPageHeader
+        <ProfileChromeHeader
           title="FAQ"
-          description="Find help with your Plantito account."
-          hideAvatar
-          flush
-          showBottomRule
-          showServiceCenter={false}
+          backHref="/user/profile"
+          backLabel="Back to profile"
+          right={null}
         />
       }
     >
-      <Suspense fallback={<CommonQuestions faqs={defaultServiceCenterFaqs} />}>
-        <CurrentQuestions />
-      </Suspense>
+      <div className="flex flex-1 flex-col gap-6 px-5 pb-8 pt-6">
+        <Suspense fallback={<CommonQuestions faqs={defaultServiceCenterFaqs} />}>
+          <CurrentQuestions />
+        </Suspense>
+      </div>
     </UserPageFrame>
   )
 }

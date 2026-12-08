@@ -12,6 +12,7 @@
     "@base-ui/react": "^1.9.0",
     "@capacitor/android": "^9.1.1",
     "@capacitor/core": "^9.1.1",
+    "@capacitor/local-notifications": "^9.0.0",
     "@capacitor/splash-screen": "^9.0.2",
     "@google/genai": "^3.7.0",
     "@planby-tech/rmbg-webgpu": "^0.2.1",

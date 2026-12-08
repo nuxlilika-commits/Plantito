@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react"
 import { useSharedResource } from "@/hooks/use-shared-resource"
+import { syncHarvestNotifications } from "@/lib/harvest-notifications"
 import { plantResource } from "@/lib/member-data-warm"
 import { getMemberPlantView } from "@/lib/plant-state"
 
@@ -48,6 +49,15 @@ export function MemberPlantProvider({
     const timer = window.setInterval(() => setTick(performance.now()), 500)
     return () => window.clearInterval(timer)
   }, [running])
+
+  useEffect(() => {
+    if (!enabled || !data) return
+    const growing = data.snapshot.purchases.filter(
+      (purchase) => purchase.status === "growing",
+    )
+    void syncHarvestNotifications(growing)
+  }, [data, enabled])
+
   const value = useMemo(
     () => ({
       plant,

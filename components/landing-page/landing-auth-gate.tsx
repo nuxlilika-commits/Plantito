@@ -20,10 +20,10 @@ function BootLoadingShell() {
 
 /**
  * App cold-start route:
- * - signed-in members → Plans
+ * - native (member or guest) → `/user` welcome
  * - signed-in admins → Overview
- * - native guests → user login
- * - web guests → landing page
+ * - web signed-in members → Plans
+ * - web guests → public landing page
  */
 export function LandingAuthGate({ children }: { children: ReactNode }) {
   const router = useRouter()
@@ -43,12 +43,19 @@ export function LandingAuthGate({ children }: { children: ReactNode }) {
         const role = await getCurrentAppRole()
         if (!active) return
 
-        if (role === "member") {
-          router.replace("/user/package")
-          return
-        }
         if (role === "admin") {
           router.replace("/admin/overview")
+          return
+        }
+
+        // APK / native always opens the user welcome first.
+        if (native) {
+          router.replace("/user")
+          return
+        }
+
+        if (role === "member") {
+          router.replace("/user/package")
           return
         }
       } catch {
@@ -58,7 +65,7 @@ export function LandingAuthGate({ children }: { children: ReactNode }) {
       if (!active) return
 
       if (native) {
-        router.replace("/user/auth/login")
+        router.replace("/user")
         return
       }
 

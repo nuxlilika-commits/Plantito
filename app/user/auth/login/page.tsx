@@ -3,7 +3,14 @@
 import { useEffect, useState, type FormEvent } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { CircleAlert, Eye, EyeOff, LoaderCircle } from "lucide-react"
+import {
+  CircleAlert,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  Lock,
+  Mail,
+} from "lucide-react"
 
 import { queueHowItWorksAfterLogin } from "@/components/advertisment/how-it-works-state"
 import {
@@ -19,7 +26,9 @@ import {
   UserAuthFrame,
   userAuthErrorClassName,
   userAuthFieldClassName,
+  userAuthIconWrapClassName,
   userAuthLabelClassName,
+  userAuthLinkClassName,
   userAuthSubmitClassName,
 } from "@/components/user/user-auth-frame"
 import { getSupabaseBrowserClient, setRememberSession } from "@/lib/supabase/client"
@@ -136,28 +145,30 @@ export default function UserLoginPage() {
 
   return (
     <UserAuthFrame
-      title="Member sign in"
-      subtitle="Use your email or username to continue."
+      title="Log In"
+      subtitle="Log in to your account"
+      headerSrc="/user-auth/login-header.jpg"
+      headerAlt="Group of potted plants"
       alert={
         formMessage ? (
           <div className="fixed right-4 top-4 z-50 w-[calc(100%-2rem)] max-w-sm">
             <Alert
               variant="default"
-              className="overflow-hidden border-rose-300/50 bg-slate-950 pb-4 text-slate-100 shadow-xl"
+              className="overflow-hidden border-rose-300/50 bg-white pb-4 text-[#1a1a1a] shadow-xl"
             >
               <CircleAlert aria-hidden="true" className="text-rose-500" />
-              <AlertTitle className="text-slate-50">Unable to sign in</AlertTitle>
+              <AlertTitle>Unable to sign in</AlertTitle>
               <AlertDescription
-                className="text-slate-400"
+                className="text-[#5f6368]"
                 id="login-alert-description"
               >
                 {formMessage}
               </AlertDescription>
               <div
                 aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-1.5 bg-slate-800"
+                className="absolute inset-x-0 bottom-0 h-1.5 bg-[#ecefec]"
               >
-                <div className="alert-progress-fill h-full origin-left bg-gradient-to-r from-lime-400 via-cyan-300 to-lime-300" />
+                <div className="alert-progress-fill h-full origin-left bg-gradient-to-r from-[#82A767] via-[#a3c48a] to-[#82A767]" />
               </div>
             </Alert>
           </div>
@@ -165,43 +176,43 @@ export default function UserLoginPage() {
       }
       footer={
         <p>
-          New here?{" "}
-          <Link
-            href="/user/auth/register"
-            className="font-semibold text-cyan-400 transition-colors hover:text-cyan-300"
-          >
-            Create an account
+          Don&apos;t have an account?{" "}
+          <Link href="/user/auth/register" className={userAuthLinkClassName}>
+            Sign Up
           </Link>
         </p>
       }
     >
-      <form className="space-y-5" noValidate onSubmit={handleSubmit}>
+      <form className="space-y-4" noValidate onSubmit={handleSubmit}>
         <div className="space-y-2">
           <Label htmlFor="user-identifier" className={userAuthLabelClassName}>
             Email or username
           </Label>
-          <Input
-            autoComplete="username"
-            aria-describedby={
-              fieldErrors.identifier ? "user-identifier-error" : undefined
-            }
-            aria-invalid={Boolean(fieldErrors.identifier)}
-            className={userAuthFieldClassName}
-            disabled={isSubmitting}
-            id="user-identifier"
-            name="identifier"
-            onChange={(event) => {
-              setIdentifier(event.target.value)
-              setFieldErrors((current) => ({
-                ...current,
-                identifier: undefined,
-              }))
-              setFormMessage("")
-            }}
-            placeholder="you@example.com or username"
-            type="text"
-            value={identifier}
-          />
+          <div className="relative">
+            <Mail className={userAuthIconWrapClassName} aria-hidden />
+            <Input
+              autoComplete="username"
+              aria-describedby={
+                fieldErrors.identifier ? "user-identifier-error" : undefined
+              }
+              aria-invalid={Boolean(fieldErrors.identifier)}
+              className={userAuthFieldClassName}
+              disabled={isSubmitting}
+              id="user-identifier"
+              name="identifier"
+              onChange={(event) => {
+                setIdentifier(event.target.value)
+                setFieldErrors((current) => ({
+                  ...current,
+                  identifier: undefined,
+                }))
+                setFormMessage("")
+              }}
+              placeholder="Email or username"
+              type="text"
+              value={identifier}
+            />
+          </div>
           {fieldErrors.identifier ? (
             <p
               className={userAuthErrorClassName}
@@ -218,6 +229,7 @@ export default function UserLoginPage() {
             Password
           </Label>
           <div className="relative">
+            <Lock className={userAuthIconWrapClassName} aria-hidden />
             <Input
               autoComplete="current-password"
               aria-describedby={
@@ -236,14 +248,14 @@ export default function UserLoginPage() {
                 }))
                 setFormMessage("")
               }}
-              placeholder="Enter your password"
+              placeholder="Password"
               type={showPassword ? "text" : "password"}
               value={password}
             />
             <button
               aria-label={showPassword ? "Hide password" : "Show password"}
               aria-pressed={showPassword}
-              className="absolute right-2 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 transition-colors hover:text-slate-200 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+              className="absolute right-2 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-[#9aa0a6] transition-colors hover:text-[#5f6368] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
               disabled={isSubmitting}
               onClick={() => setShowPassword((visible) => !visible)}
               type="button"
@@ -269,13 +281,13 @@ export default function UserLoginPage() {
         <div className="flex items-center gap-2.5">
           <Checkbox
             checked={rememberMe}
-            className="border-slate-600 data-checked:border-lime-400 data-checked:bg-lime-400 data-checked:text-slate-950"
+            className="border-[#cfd4d0] data-checked:border-[#82A767] data-checked:bg-[#82A767] data-checked:text-white"
             disabled={isSubmitting}
             id="user-remember-me"
             onCheckedChange={(checked) => setRememberMe(checked === true)}
           />
           <Label
-            className="cursor-pointer text-sm font-normal text-slate-400"
+            className="cursor-pointer text-sm font-normal text-[#5f6368]"
             htmlFor="user-remember-me"
           >
             Remember me
@@ -296,7 +308,7 @@ export default function UserLoginPage() {
               Signing in…
             </>
           ) : (
-            "Sign in"
+            "Log In"
           )}
         </Button>
       </form>

@@ -7,22 +7,18 @@ import {
   useState,
   type FormEvent,
 } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Check, Info, Loader2, Plus, WalletCards } from "lucide-react"
+import { Check, Info, Loader2, WalletCards } from "lucide-react"
 import { toast } from "sonner"
 
 import { PaymentModeIcon } from "@/components/payment-mode-icon"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  PAYMENT_KIND_OPTIONS as EWALLET_KIND_OPTIONS,
-  type PaymentKind,
-} from "@/lib/mock/payment-modes"
 import { useWalletState } from "@/hooks/use-wallet-state"
 import {
   APP_DATA_UPDATED_EVENT,
-  addUserPayoutMethod,
   loadWithdrawalSchedule,
   loadUserPayoutMethods,
   loadWalletRequestGate,
@@ -88,10 +84,6 @@ export function WithdrawalForm() {
   const [busy, setBusy] = useState(false)
   const [methodsError, setMethodsError] = useState<string | null>(null)
   const [methodsLoading, setMethodsLoading] = useState(true)
-  const [addingWallet, setAddingWallet] = useState(false)
-  const [newKind, setNewKind] = useState<PaymentKind>("gcash")
-  const [newAccountName, setNewAccountName] = useState("")
-  const [newAccountNumber, setNewAccountNumber] = useState("")
   const [withdrawalSchedule, setWithdrawalSchedule] =
     useState<WithdrawalSchedule | null>(null)
   const [scheduleLoading, setScheduleLoading] = useState(true)
@@ -234,33 +226,6 @@ export function WithdrawalForm() {
     setAmount(String(next))
   }
 
-  async function onAddEwallet(event: FormEvent) {
-    event.preventDefault()
-    if (!canPerformActions || !isAvailableToday) return
-    try {
-      const wallet = await addUserPayoutMethod({
-        kind: newKind,
-        accountName: newAccountName,
-        accountNumber: newAccountNumber,
-      })
-      toast.success("E-wallet saved", {
-        description: `${wallet.name} · ${formatAccountNumber(wallet.accountNumber)}`,
-      })
-      setNewAccountName("")
-      setNewAccountNumber("")
-      setAddingWallet(false)
-      await refreshEwallets()
-      setEwalletId(wallet.id)
-    } catch (error) {
-      toast.error("Check e-wallet details", {
-        description:
-          error instanceof Error
-            ? error.message
-            : "Account name and a valid account number are required.",
-      })
-    }
-  }
-
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     if (!canPerformActions) return
@@ -307,17 +272,15 @@ export function WithdrawalForm() {
   if (scheduleLoading || !manilaToday) {
     return (
       <div
-        className="flex items-center justify-center gap-3 rounded-xl bg-slate-800/90 px-4 py-6 text-center ring-1 ring-lime-400/25"
+        className="flex items-center justify-center gap-2.5 rounded-2xl bg-slate-800/70 px-4 py-5 text-center"
         role="status"
         aria-live="polite"
       >
         <Loader2
-          className="size-5 shrink-0 animate-spin text-lime-300"
+          className="size-4 shrink-0 animate-spin text-lime-300"
           aria-hidden="true"
         />
-        <p className="text-sm font-medium text-slate-50">
-          Checking withdrawal availability…
-        </p>
+        <p className="text-sm text-slate-300">Checking availability…</p>
       </div>
     )
   }
@@ -325,7 +288,7 @@ export function WithdrawalForm() {
   if (scheduleError || !withdrawalSchedule) {
     return (
       <div
-        className="rounded-xl bg-rose-400/10 px-4 py-4 text-sm text-rose-200 ring-1 ring-rose-400/25"
+        className="rounded-2xl bg-rose-400/10 px-4 py-3.5 text-sm text-rose-200"
         role="alert"
       >
         Could not load withdrawal availability
@@ -350,34 +313,26 @@ export function WithdrawalForm() {
         : null
 
   return (
-    <form onSubmit={onSubmit} className="space-y-5">
+    <form onSubmit={onSubmit} className="space-y-4">
       {availabilityNotice ? (
         <section
-          className="flex gap-3 rounded-xl bg-amber-400/10 px-4 py-4 text-sm text-amber-100 ring-1 ring-amber-300/25"
+          className="flex gap-2.5 rounded-2xl bg-amber-400/10 px-3.5 py-3 text-sm text-amber-100"
           role="status"
           aria-label="Withdrawal notice"
         >
           <Info className="mt-0.5 size-4 shrink-0 text-amber-300" aria-hidden />
-          <div>
-            <p className="font-semibold">Notice</p>
-            <p className="mt-1 text-amber-100/80">{availabilityNotice}</p>
-          </div>
+          <p className="text-amber-100/90">{availabilityNotice}</p>
         </section>
       ) : null}
       {gateMessage ? (
         <p
-          className="rounded-xl bg-amber-400/10 px-3 py-2.5 text-sm text-amber-100 ring-1 ring-amber-400/25"
+          className="rounded-2xl bg-amber-400/10 px-3.5 py-2.5 text-sm text-amber-100"
           role="status"
         >
           {gateMessage}
         </p>
       ) : null}
-      <div
-        className={cn(
-          "space-y-5",
-          (!isAvailableToday || !gateAllowsSubmit) && "opacity-50",
-        )}
-      >
+
       <fieldset
         disabled={
           !canPerformActions ||
@@ -385,269 +340,181 @@ export function WithdrawalForm() {
           !gateAllowsSubmit ||
           scheduleLoading
         }
-        className="min-w-0 space-y-5 border-0 p-0"
+        className={cn(
+          "min-w-0 space-y-4 border-0 p-0",
+          (!isAvailableToday || !gateAllowsSubmit) && "opacity-50",
+        )}
       >
         {walletError || methodsError ? (
           <p className="text-sm text-rose-300" role="alert">
-            Could not load withdrawal details:{" "}
-            {walletError ?? methodsError}
+            Could not load withdrawal details: {walletError ?? methodsError}
           </p>
         ) : null}
 
-      <section
-        aria-label="Withdrawable earnings"
-        className="overflow-hidden rounded-2xl bg-gradient-to-br from-lime-400/20 via-slate-800/80 to-slate-900/90 p-4 ring-1 ring-lime-400/20"
-      >
-        <p className="text-[11px] font-medium tracking-[0.16em] text-lime-300/90 uppercase">
-          Available to withdraw
-        </p>
-        <p className="mt-2 text-[2rem] font-semibold leading-none tracking-tight text-slate-50 tabular-nums">
-          {pesoFormatter.format(available)}
-        </p>
-        <p className="mt-2 text-xs leading-relaxed text-slate-400">
-          Taken from earnings only. Deposit balance stays for packages.
-        </p>
-      </section>
-
-      <section className="space-y-3 rounded-2xl bg-slate-800/45 p-4 ring-1 ring-slate-700/50">
-        <div className="flex items-end justify-between gap-3">
-          <Label htmlFor="withdraw-amount" className="text-sm text-slate-200">
-            Amount
-          </Label>
-          {available > 0 ? (
-            <button
-              type="button"
-              onClick={() => setQuickAmount(1)}
-              className="text-[11px] font-medium text-cyan-300 hover:text-cyan-200"
-            >
-              Use max
-            </button>
-          ) : null}
-        </div>
-
-        <div className="relative">
-          <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-500">
-            ₱
-          </span>
-          <Input
-            id="withdraw-amount"
-            inputMode="decimal"
-            type="number"
-            min={1}
-            step="0.01"
-            placeholder="0.00"
-            value={amount}
-            aria-invalid={exceeds || undefined}
-            onChange={(event) => setAmount(event.target.value)}
-            className={cn(
-              "h-12 border-slate-700 bg-slate-950/55 pl-8 text-lg tabular-nums text-slate-50 placeholder:text-slate-600 focus-visible:border-slate-600 focus-visible:ring-0",
-              exceeds && "border-rose-400/70 focus-visible:border-rose-400/70",
-            )}
-          />
-        </div>
-
-        {exceeds ? (
-          <p className="text-xs text-rose-300" role="alert">
-            That amount is higher than your earnings (
-            {pesoFormatter.format(available)}).
+        <section
+          aria-label="Withdrawable earnings"
+          className="overflow-hidden rounded-2xl bg-slate-800/70 px-3.5 py-3"
+        >
+          <p className="text-[11px] font-medium tracking-[0.12em] text-slate-500 uppercase">
+            Available
           </p>
-        ) : (
-          <div className="flex gap-2">
-            {QUICK_AMOUNTS.map((chip) => (
+          <p className="mt-1 text-2xl font-semibold tracking-tight text-lime-300 tabular-nums">
+            {pesoFormatter.format(available)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">From earnings only</p>
+        </section>
+
+        <section className="overflow-hidden rounded-2xl bg-slate-800/70 px-3.5 py-3">
+          <div className="flex items-end justify-between gap-3">
+            <Label
+              htmlFor="withdraw-amount"
+              className="text-[11px] font-medium tracking-[0.12em] text-slate-500 uppercase"
+            >
+              Amount
+            </Label>
+            {available > 0 ? (
               <button
-                key={chip.label}
                 type="button"
-                disabled={available <= 0}
-                onClick={() => setQuickAmount(chip.fraction)}
-                className="flex-1 rounded-lg bg-slate-950/50 px-2 py-2 text-xs font-medium text-slate-300 ring-1 ring-slate-700/70 transition-colors hover:bg-slate-900 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                onClick={() => setQuickAmount(1)}
+                className="text-[11px] font-semibold text-lime-300 hover:text-lime-200"
               >
-                {chip.label}
+                Max
               </button>
-            ))}
+            ) : null}
           </div>
-        )}
-      </section>
 
-      <section className="space-y-3 rounded-2xl bg-slate-800/45 p-4 ring-1 ring-slate-700/50">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-slate-200">Select Wallet</p>
+          <div className="relative mt-1.5">
+            <span className="pointer-events-none absolute top-1/2 left-0 -translate-y-1/2 text-base font-medium text-slate-500">
+              ₱
+            </span>
+            <Input
+              id="withdraw-amount"
+              inputMode="decimal"
+              type="number"
+              min={1}
+              step="0.01"
+              placeholder="0.00"
+              value={amount}
+              aria-invalid={exceeds || undefined}
+              onChange={(event) => setAmount(event.target.value)}
+              className={cn(
+                "h-11 border-0 bg-transparent px-0 pl-5 text-xl font-semibold tabular-nums text-slate-50 shadow-none placeholder:text-slate-600 focus-visible:ring-0",
+                exceeds && "text-rose-300",
+              )}
+            />
           </div>
-          <button
-            type="button"
-            onClick={() => setAddingWallet((open) => !open)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-950/50 px-2.5 py-1.5 text-[11px] font-medium text-cyan-300 ring-1 ring-slate-700/70 hover:bg-slate-900 hover:text-cyan-200"
-          >
-            <Plus className="size-3.5" aria-hidden />
-            {addingWallet ? "Close" : "Add"}
-          </button>
-        </div>
 
-        {addingWallet ? (
-          <div className="space-y-3 rounded-xl bg-slate-950/55 p-3 ring-1 ring-slate-700/70">
-            <p className="text-[11px] font-medium tracking-[0.14em] text-slate-500 uppercase">
-              New e-wallet
+          {exceeds ? (
+            <p className="mt-1 text-xs text-rose-300" role="alert">
+              Max {pesoFormatter.format(available)}
             </p>
-            <div className="grid grid-cols-3 gap-1.5">
-              {EWALLET_KIND_OPTIONS.map((option) => {
-                const selectedKind = newKind === option.value
+          ) : (
+            <div className="mt-2.5 flex gap-1.5">
+              {QUICK_AMOUNTS.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={available <= 0}
+                  onClick={() => setQuickAmount(chip.fraction)}
+                  className="flex-1 rounded-lg bg-slate-950/40 px-2 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-950/70 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="space-y-2.5 overflow-hidden rounded-2xl bg-slate-800/70 px-3.5 py-3">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[11px] font-medium tracking-[0.12em] text-slate-500 uppercase">
+              Wallet
+            </p>
+            <Link
+              href="/user/e-wallets"
+              className="text-[11px] font-semibold text-lime-300 hover:text-lime-200"
+            >
+              Manage
+            </Link>
+          </div>
+
+          {methodsLoading ? (
+            <p className="rounded-xl bg-slate-950/40 px-3 py-5 text-center text-sm text-slate-500">
+              Loading wallets…
+            </p>
+          ) : ewallets.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 rounded-xl bg-slate-950/40 px-3 py-5 text-center">
+              <WalletCards className="size-5 text-slate-500" aria-hidden />
+              <p className="text-sm font-medium text-slate-300">No e-wallet yet</p>
+              <p className="text-xs text-slate-500">
+                Add one in My e-wallets first.
+              </p>
+              <Link
+                href="/user/e-wallets"
+                className="mt-1 text-xs font-semibold text-lime-300 hover:text-lime-200"
+              >
+                Go to My e-wallets
+              </Link>
+            </div>
+          ) : (
+            <ul className="space-y-1.5">
+              {ewallets.map((option) => {
+                const selectedOption = ewalletId === option.id
                 return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    onClick={() => setNewKind(option.value)}
-                    className={cn(
-                      "flex flex-col items-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-medium ring-1 transition-colors",
-                      selectedKind
-                        ? "bg-lime-400 text-slate-950 ring-lime-300/50"
-                        : "bg-slate-900/60 text-slate-400 ring-slate-800 hover:text-slate-200",
-                    )}
-                  >
-                    <span
+                  <li key={option.id}>
+                    <button
+                      type="button"
+                      onClick={() => setEwalletId(option.id)}
                       className={cn(
-                        "flex size-8 items-center justify-center rounded-lg bg-white",
-                        !selectedKind && "opacity-90",
+                        "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left transition-colors",
+                        selectedOption
+                          ? "bg-lime-400 text-slate-950"
+                          : "bg-slate-950/40 text-slate-200 hover:bg-slate-950/70",
                       )}
                     >
-                      <PaymentModeIcon kind={option.value} size="sm" />
-                    </span>
-                    {option.label}
-                  </button>
+                      <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-white">
+                        <PaymentModeIcon kind={option.kind} size="md" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold">
+                          {option.name}
+                        </span>
+                        <span
+                          className={cn(
+                            "mt-0.5 block truncate font-mono text-[11px] tabular-nums",
+                            selectedOption ? "text-slate-800" : "text-slate-500",
+                          )}
+                        >
+                          {formatAccountNumber(option.accountNumber)}
+                        </span>
+                      </span>
+                      {selectedOption ? (
+                        <Check
+                          className="size-4 shrink-0"
+                          strokeWidth={2.5}
+                          aria-hidden
+                        />
+                      ) : null}
+                    </button>
+                  </li>
                 )
               })}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="ew-name" className="text-xs text-slate-500">
-                Account name
-              </Label>
-              <Input
-                id="ew-name"
-                value={newAccountName}
-                onChange={(event) => setNewAccountName(event.target.value)}
-                placeholder="Name registered on the e-wallet"
-                className="h-10 border-slate-700 bg-slate-900/70 text-slate-50"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="ew-number" className="text-xs text-slate-500">
-                Mobile / account number
-              </Label>
-              <Input
-                id="ew-number"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                autoComplete="tel"
-                value={newAccountNumber}
-                onChange={(event) =>
-                  setNewAccountNumber(event.target.value.replace(/\D/g, ""))
-                }
-                placeholder="09175520148"
-                className="h-10 border-slate-700 bg-slate-900/70 font-mono text-slate-50"
-              />
-              <p className="text-[11px] text-slate-500">Numbers only</p>
-            </div>
-            <Button
-              type="button"
-              onClick={onAddEwallet}
-              className="h-10 w-full bg-cyan-400 font-medium text-slate-950 hover:bg-cyan-300"
-            >
-              Save e-wallet
-            </Button>
-          </div>
-        ) : null}
+            </ul>
+          )}
+        </section>
 
-        {methodsLoading ? (
-          <p className="rounded-xl bg-slate-950/40 px-4 py-6 text-center text-sm text-slate-500 ring-1 ring-slate-800/80">
-            Loading payout methods…
-          </p>
-        ) : ewallets.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 rounded-xl bg-slate-950/40 px-4 py-6 text-center ring-1 ring-slate-800/80">
-            <WalletCards className="size-6 text-slate-500" aria-hidden />
-            <p className="text-sm font-medium text-slate-300">No e-wallet yet</p>
-            <p className="text-xs text-slate-500">
-              Add GCash, Maya, or a bank account to receive cash outs.
-            </p>
-          </div>
-        ) : (
-          <ul className="space-y-2">
-            {ewallets.map((option) => {
-              const selectedOption = ewalletId === option.id
-              return (
-                <li key={option.id}>
-                  <button
-                    type="button"
-                    onClick={() => setEwalletId(option.id)}
-                    className={cn(
-                      "flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left ring-1 transition-colors",
-                      selectedOption
-                        ? "bg-lime-400/95 text-slate-950 ring-lime-300/60"
-                        : "bg-slate-950/45 text-slate-200 ring-slate-700/70 hover:bg-slate-900/70",
-                    )}
-                  >
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-[inset_0_0_0_1px_rgba(15,23,42,0.06)]">
-                      <PaymentModeIcon kind={option.kind} size="sm" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold">
-                        {option.name}
-                      </span>
-                      <span
-                        className={cn(
-                          "mt-0.5 block truncate text-xs",
-                          selectedOption ? "text-slate-800" : "text-slate-500",
-                        )}
-                      >
-                        {option.accountName}
-                      </span>
-                      <span
-                        className={cn(
-                          "mt-0.5 block truncate font-mono text-[11px] tabular-nums",
-                          selectedOption ? "text-slate-700" : "text-slate-500",
-                        )}
-                      >
-                        {formatAccountNumber(option.accountNumber)}
-                      </span>
-                    </span>
-                    {selectedOption ? (
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-slate-950/15">
-                        <Check className="size-3.5" strokeWidth={3} aria-hidden />
-                      </span>
-                    ) : null}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </section>
-
-      <div className="flex gap-2.5 rounded-xl bg-slate-900/45 px-3.5 py-3 text-xs leading-relaxed text-slate-400 ring-1 ring-slate-800/80">
-        <Info className="mt-0.5 size-3.5 shrink-0 text-cyan-300/90" aria-hidden />
-        <p>
-          Earnings are held when you submit. Funds release to your e-wallet after
-          admin approval. Rejected requests return the amount to earnings.
-        </p>
-      </div>
-
-      {selected && validAmount && !exceeds ? (
-        <p className="text-center text-xs text-slate-500">
-          Sending{" "}
-          <span className="tabular-nums text-slate-300">
-            {pesoFormatter.format(parsed)}
-          </span>{" "}
-          to {selected.name}
-        </p>
-      ) : null}
-
-      <Button
-        type="submit"
-        disabled={!canSubmit}
-        className="h-12 w-full bg-lime-400 text-base font-semibold text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
-      >
-        {busy ? "Submitting…" : "Request withdrawal"}
-      </Button>
+        <Button
+          type="submit"
+          disabled={!canSubmit}
+          className="h-11 w-full bg-lime-400 font-medium text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
+        >
+          {busy
+            ? "Submitting…"
+            : selected && validAmount && !exceeds
+              ? `Request ${pesoFormatter.format(parsed)}`
+              : "Request withdrawal"}
+        </Button>
       </fieldset>
-      </div>
     </form>
   )
 }

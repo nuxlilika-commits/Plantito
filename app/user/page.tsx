@@ -1,16 +1,5 @@
-import { Suspense } from "react"
-import { redirect } from "next/navigation"
-import { connection } from "next/server"
-
-async function RedirectToPlant(): Promise<never> {
-  await connection()
-  redirect("/user/plant")
-}
+import { UserLandingPage } from "@/components/user/user-landing-page"
 
 export default function UserIndexPage() {
-  return (
-    <Suspense fallback={null}>
-      <RedirectToPlant />
-    </Suspense>
-  )
+  return <UserLandingPage />
 }

@@ -68,15 +68,17 @@ export default function AuthCallbackPage() {
   }, [router])
 
   return (
-    <main className="pay-yaman-grid flex min-h-full items-center justify-center px-4 py-10 text-slate-100">
-      <div className="relative z-10 w-full max-w-[22rem] space-y-4 rounded-2xl border border-slate-700/55 bg-slate-950 px-5 py-6 text-center shadow-[0_18px_40px_rgba(63,95,52,0.12)]">
-        <h1 className="text-lg font-semibold text-slate-50">Email confirmation</h1>
-        <p aria-live="polite" className="text-sm leading-relaxed text-slate-400">
+    <main className="flex min-h-full items-center justify-center bg-white px-4 py-10 text-[#1a1a1a]">
+      <div className="relative z-10 w-full max-w-[22rem] space-y-4 rounded-2xl border border-[#e5e7eb] bg-white px-5 py-6 text-center shadow-[0_12px_28px_rgba(130,167,103,0.12)]">
+        <h1 className="text-lg font-semibold text-[#1a1a1a]">
+          Email confirmation
+        </h1>
+        <p aria-live="polite" className="text-sm leading-relaxed text-[#5f6368]">
           {message}
         </p>
         <Link
           href="/user/auth/login"
-          className="inline-flex text-sm font-semibold text-cyan-400 underline underline-offset-4 hover:text-cyan-300"
+          className="inline-flex text-sm font-semibold text-[#82A767] underline underline-offset-4 hover:text-[#6f9158]"
         >
           Return to sign in
         </Link>

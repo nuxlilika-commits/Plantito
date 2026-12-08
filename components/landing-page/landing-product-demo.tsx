@@ -6,9 +6,9 @@ import {
   BanknoteArrowUp,
   EyeOff,
   History,
+  Home,
   Package,
   ReceiptText,
-  UserRound,
   Wallet,
 } from "lucide-react"
 
@@ -53,7 +53,7 @@ function MockBottomNav({ active }: { active: "plans" | "wallet" | "plant" }) {
     { key: "wallet", label: "Wallet", Icon: Wallet },
     { key: "plant", label: "Plant", featured: true },
     { key: "tx", label: "Tx", Icon: ReceiptText },
-    { key: "profile", label: "Profile", Icon: UserRound },
+    { key: "home", label: "Home", Icon: Home },
   ] as const
 
   return (

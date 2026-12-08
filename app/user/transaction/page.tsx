@@ -35,10 +35,7 @@ function TransactionContent() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const { transactions: walletTransactions, error } = useWalletTransactions()
-  const transactions = useMemo(
-    () => walletTransactions?.filter((item) => item.kind !== "earning") ?? null,
-    [walletTransactions],
-  )
+  const transactions = walletTransactions
   const [query, setQuery] = useState("")
   const [selectedDate, setSelectedDate] = useState<Date | undefined>()
   const [dateOpen, setDateOpen] = useState(false)
@@ -132,7 +129,7 @@ function TransactionContent() {
             No transactions yet
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Buy a package to record your first purchase.
+            Deposits, plans, harvests, and withdrawals will show up here.
           </p>
           <Link
             href="/user/package"

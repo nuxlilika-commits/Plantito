@@ -7,7 +7,7 @@ const serverBase = (
 ).trim()
 
 const serverUrl = new URL(serverBase)
-serverUrl.pathname = "/user/auth/login"
+serverUrl.pathname = "/user"
 serverUrl.search = ""
 serverUrl.hash = ""
 
@@ -34,6 +34,9 @@ const config: CapacitorConfig = {
       showSpinner: false,
       splashFullScreen: true,
       splashImmersive: true,
+    },
+    LocalNotifications: {
+      iconColor: "#3f5f34",
     },
   },
 }

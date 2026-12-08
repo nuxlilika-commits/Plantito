@@ -3,7 +3,17 @@
 import { Suspense, useEffect, useState, type FormEvent } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { CircleAlert, Eye, EyeOff, LoaderCircle } from "lucide-react"
+import {
+  AtSign,
+  CircleAlert,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  Lock,
+  Mail,
+  Ticket,
+  UserRound,
+} from "lucide-react"
 
 import { queueHowItWorksAfterLogin } from "@/components/advertisment/how-it-works-state"
 import {
@@ -18,7 +28,9 @@ import {
   UserAuthFrame,
   userAuthErrorClassName,
   userAuthFieldClassName,
+  userAuthIconWrapClassName,
   userAuthLabelClassName,
+  userAuthLinkClassName,
   userAuthSubmitClassName,
 } from "@/components/user/user-auth-frame"
 import { getSupabaseBrowserClient, setRememberSession } from "@/lib/supabase/client"
@@ -122,39 +134,41 @@ function UserRegisterPageInner() {
 
   return (
     <UserAuthFrame
-      title="Create account"
-      subtitle="Set up your member profile and start growing."
+      title="Register"
+      subtitle="Create your new account"
+      headerSrc="/user-auth/register-header.jpg"
+      headerAlt="Group of potted plants"
       alert={
         formMessage ? (
           <div className="fixed right-4 top-4 z-50 w-[calc(100%-2rem)] max-w-sm">
             <Alert
               variant="default"
-              className={`overflow-hidden bg-slate-950 pb-4 text-slate-100 shadow-xl ${
+              className={`overflow-hidden bg-white pb-4 text-[#1a1a1a] shadow-xl ${
                 registrationComplete
-                  ? "border-lime-400/40"
+                  ? "border-[#82A767]/50"
                   : "border-rose-300/50"
               }`}
             >
               <CircleAlert
                 aria-hidden="true"
                 className={
-                  registrationComplete ? "text-lime-400" : "text-rose-500"
+                  registrationComplete ? "text-[#82A767]" : "text-rose-500"
                 }
               />
-              <AlertTitle className="text-slate-50">
+              <AlertTitle>
                 {registrationComplete ? "Check your email" : "Unable to register"}
               </AlertTitle>
               <AlertDescription
-                className="text-slate-400"
+                className="text-[#5f6368]"
                 id="register-alert-description"
               >
                 {formMessage}
               </AlertDescription>
               <div
                 aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-1.5 bg-slate-800"
+                className="absolute inset-x-0 bottom-0 h-1.5 bg-[#ecefec]"
               >
-                <div className="alert-progress-fill h-full origin-left bg-gradient-to-r from-lime-400 via-cyan-300 to-lime-300" />
+                <div className="alert-progress-fill h-full origin-left bg-gradient-to-r from-[#82A767] via-[#a3c48a] to-[#82A767]" />
               </div>
             </Alert>
           </div>
@@ -162,40 +176,40 @@ function UserRegisterPageInner() {
       }
       footer={
         <p>
-          Already a member?{" "}
-          <Link
-            href="/user/auth/login"
-            className="font-semibold text-cyan-400 transition-colors hover:text-cyan-300"
-          >
-            Sign in
+          Already have an account?{" "}
+          <Link href="/user/auth/login" className={userAuthLinkClassName}>
+            Sign In
           </Link>
         </p>
       }
     >
-      <form className="space-y-4" noValidate onSubmit={handleSubmit}>
+      <form className="space-y-3.5" noValidate onSubmit={handleSubmit}>
         <div className="space-y-2">
           <Label htmlFor="register-full-name" className={userAuthLabelClassName}>
             Full name
           </Label>
-          <Input
-            autoComplete="name"
-            aria-invalid={Boolean(fieldErrors.fullName)}
-            className={userAuthFieldClassName}
-            disabled={isSubmitting}
-            id="register-full-name"
-            name="fullName"
-            onChange={(event) => {
-              setFullName(event.target.value)
-              setFieldErrors((current) => ({
-                ...current,
-                fullName: undefined,
-              }))
-              setFormMessage("")
-              setRegistrationComplete(false)
-            }}
-            placeholder="Maria Santos"
-            value={fullName}
-          />
+          <div className="relative">
+            <UserRound className={userAuthIconWrapClassName} aria-hidden />
+            <Input
+              autoComplete="name"
+              aria-invalid={Boolean(fieldErrors.fullName)}
+              className={userAuthFieldClassName}
+              disabled={isSubmitting}
+              id="register-full-name"
+              name="fullName"
+              onChange={(event) => {
+                setFullName(event.target.value)
+                setFieldErrors((current) => ({
+                  ...current,
+                  fullName: undefined,
+                }))
+                setFormMessage("")
+                setRegistrationComplete(false)
+              }}
+              placeholder="Full Name"
+              value={fullName}
+            />
+          </div>
           {fieldErrors.fullName ? (
             <p className={userAuthErrorClassName} role="alert">
               {fieldErrors.fullName}
@@ -207,26 +221,29 @@ function UserRegisterPageInner() {
           <Label htmlFor="register-email" className={userAuthLabelClassName}>
             Email
           </Label>
-          <Input
-            autoComplete="email"
-            aria-invalid={Boolean(fieldErrors.email)}
-            className={userAuthFieldClassName}
-            disabled={isSubmitting}
-            id="register-email"
-            name="email"
-            onChange={(event) => {
-              setEmail(event.target.value)
-              setFieldErrors((current) => ({
-                ...current,
-                email: undefined,
-              }))
-              setFormMessage("")
-              setRegistrationComplete(false)
-            }}
-            placeholder="you@example.com"
-            type="email"
-            value={email}
-          />
+          <div className="relative">
+            <Mail className={userAuthIconWrapClassName} aria-hidden />
+            <Input
+              autoComplete="email"
+              aria-invalid={Boolean(fieldErrors.email)}
+              className={userAuthFieldClassName}
+              disabled={isSubmitting}
+              id="register-email"
+              name="email"
+              onChange={(event) => {
+                setEmail(event.target.value)
+                setFieldErrors((current) => ({
+                  ...current,
+                  email: undefined,
+                }))
+                setFormMessage("")
+                setRegistrationComplete(false)
+              }}
+              placeholder="Email"
+              type="email"
+              value={email}
+            />
+          </div>
           {fieldErrors.email ? (
             <p className={userAuthErrorClassName} role="alert">
               {fieldErrors.email}
@@ -238,25 +255,28 @@ function UserRegisterPageInner() {
           <Label htmlFor="register-username" className={userAuthLabelClassName}>
             Username
           </Label>
-          <Input
-            autoComplete="username"
-            aria-invalid={Boolean(fieldErrors.username)}
-            className={userAuthFieldClassName}
-            disabled={isSubmitting}
-            id="register-username"
-            name="username"
-            onChange={(event) => {
-              setUsername(event.target.value)
-              setFieldErrors((current) => ({
-                ...current,
-                username: undefined,
-              }))
-              setFormMessage("")
-              setRegistrationComplete(false)
-            }}
-            placeholder="msantos"
-            value={username}
-          />
+          <div className="relative">
+            <AtSign className={userAuthIconWrapClassName} aria-hidden />
+            <Input
+              autoComplete="username"
+              aria-invalid={Boolean(fieldErrors.username)}
+              className={userAuthFieldClassName}
+              disabled={isSubmitting}
+              id="register-username"
+              name="username"
+              onChange={(event) => {
+                setUsername(event.target.value)
+                setFieldErrors((current) => ({
+                  ...current,
+                  username: undefined,
+                }))
+                setFormMessage("")
+                setRegistrationComplete(false)
+              }}
+              placeholder="Username"
+              value={username}
+            />
+          </div>
           {fieldErrors.username ? (
             <p className={userAuthErrorClassName} role="alert">
               {fieldErrors.username}
@@ -269,23 +289,25 @@ function UserRegisterPageInner() {
             htmlFor="register-referral-code"
             className={userAuthLabelClassName}
           >
-            Referral code{" "}
-            <span className="font-normal text-slate-500">(optional)</span>
+            Referral code
           </Label>
-          <Input
-            autoComplete="off"
-            className={userAuthFieldClassName}
-            disabled={isSubmitting}
-            id="register-referral-code"
-            name="referralCode"
-            onChange={(event) => {
-              setReferralCode(event.target.value)
-              setFormMessage("")
-              setRegistrationComplete(false)
-            }}
-            placeholder="Invite code"
-            value={referralCode}
-          />
+          <div className="relative">
+            <Ticket className={userAuthIconWrapClassName} aria-hidden />
+            <Input
+              autoComplete="off"
+              className={userAuthFieldClassName}
+              disabled={isSubmitting}
+              id="register-referral-code"
+              name="referralCode"
+              onChange={(event) => {
+                setReferralCode(event.target.value)
+                setFormMessage("")
+                setRegistrationComplete(false)
+              }}
+              placeholder="Referral code (optional)"
+              value={referralCode}
+            />
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -293,6 +315,7 @@ function UserRegisterPageInner() {
             Password
           </Label>
           <div className="relative">
+            <Lock className={userAuthIconWrapClassName} aria-hidden />
             <Input
               autoComplete="new-password"
               aria-invalid={Boolean(fieldErrors.password)}
@@ -309,14 +332,14 @@ function UserRegisterPageInner() {
                 setFormMessage("")
                 setRegistrationComplete(false)
               }}
-              placeholder="At least 8 characters"
+              placeholder="Password"
               type={showPassword ? "text" : "password"}
               value={password}
             />
             <button
               aria-label={showPassword ? "Hide password" : "Show password"}
               aria-pressed={showPassword}
-              className="absolute right-2 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 transition-colors hover:text-slate-200 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+              className="absolute right-2 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-[#9aa0a6] transition-colors hover:text-[#5f6368] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
               disabled={isSubmitting}
               onClick={() => setShowPassword((visible) => !visible)}
               type="button"
@@ -336,7 +359,7 @@ function UserRegisterPageInner() {
         </div>
 
         <Button
-          className={userAuthSubmitClassName}
+          className={`mt-1 ${userAuthSubmitClassName}`}
           disabled={isSubmitting}
           type="submit"
         >
@@ -349,7 +372,7 @@ function UserRegisterPageInner() {
               Creating account…
             </>
           ) : (
-            "Create account"
+            "Sign Up"
           )}
         </Button>
       </form>
@@ -361,7 +384,7 @@ export default function UserRegisterPage() {
   return (
     <Suspense
       fallback={
-        <main className="pay-yaman-grid flex min-h-full items-center justify-center text-slate-400">
+        <main className="flex min-h-full items-center justify-center bg-white text-[#5f6368]">
           Loading…
         </main>
       }

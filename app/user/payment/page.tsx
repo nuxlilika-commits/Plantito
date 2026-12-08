@@ -267,6 +267,7 @@ function PackagePaymentContent() {
       bodyClassName="min-h-0"
       header={
         <UserPageHeader
+          title="Payment"
           backHref="/user/package"
           backLabel="Back to plans"
           hideAvatar

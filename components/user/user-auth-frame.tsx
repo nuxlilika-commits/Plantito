@@ -1,61 +1,65 @@
-"use client"
-
 import type { ReactNode } from "react"
+import Image from "next/image"
 
-import { PayYamanLogo } from "@/components/admin/pay-yaman-logo"
-import { PlantitoBrand } from "@/components/admin/plantito-brand"
 import { cn } from "cn"
 
 type UserAuthFrameProps = {
   title: string
   subtitle: string
+  headerSrc: string
+  headerAlt?: string
   children: ReactNode
   footer: ReactNode
   alert?: ReactNode
-  logoClassName?: string
 }
 
-/** Shared garden-theme chrome for member login / register. */
+/** Light curved-header chrome for member login / register. */
 export function UserAuthFrame({
   title,
   subtitle,
+  headerSrc,
+  headerAlt = "",
   children,
   footer,
   alert,
-  logoClassName,
 }: UserAuthFrameProps) {
   return (
-    <main className="pay-yaman-grid relative flex min-h-full flex-col px-4 pb-8 pt-8 text-slate-100">
+    <main className="relative flex min-h-full flex-col bg-white text-[#1a1a1a]">
       {alert}
 
-      <div className="login-compose relative z-10 mx-auto flex w-full max-w-[22rem] flex-1 flex-col">
-        <header className="login-enter login-enter-brand mb-6 text-center">
-          <div className="mx-auto flex size-[4.75rem] items-center justify-center rounded-full bg-slate-950 shadow-[0_10px_28px_rgba(63,95,52,0.16)] ring-1 ring-slate-700/40 sm:size-[5.25rem]">
-            <PayYamanLogo
-              className={cn("size-[4.25rem] sm:size-[4.75rem]", logoClassName)}
-            />
-          </div>
+      <div className="login-enter login-enter-brand relative h-[11.5rem] shrink-0 overflow-hidden sm:h-[12.5rem]">
+        <Image
+          src={headerSrc}
+          alt={headerAlt}
+          fill
+          priority
+          unoptimized
+          sizes="430px"
+          className="object-cover object-[center_40%]"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/25 via-black/10 to-black/35"
+        />
+        <div
+          aria-hidden
+          className="absolute -bottom-10 left-1/2 h-20 w-[140%] -translate-x-1/2 rounded-[100%] bg-white"
+        />
+      </div>
 
-          <div className="mt-4 flex flex-col items-center gap-2.5">
-            <PlantitoBrand
-              size="xl"
-              tone="on-light"
-              className="tracking-[0.18em]"
-            />
-            <div className="max-w-[16rem] space-y-1">
-              <h1 className="text-[0.7rem] font-semibold uppercase tracking-[0.22em] text-slate-500">
-                {title}
-              </h1>
-              <p className="text-sm leading-snug text-slate-400">{subtitle}</p>
-            </div>
-          </div>
+      <div className="login-compose relative z-10 mx-auto flex w-full max-w-[22rem] flex-1 flex-col px-5 pb-8 pt-1">
+        <header className="login-enter login-enter-brand mb-5 text-center">
+          <h1 className="text-[1.75rem] font-bold tracking-tight text-[#82A767]">
+            {title}
+          </h1>
+          <p className="mt-1 text-sm text-[#1c1c1c]">{subtitle}</p>
         </header>
 
-        <div className="login-enter login-enter-form rounded-2xl border border-slate-700/55 bg-slate-950 px-5 py-6 shadow-[0_18px_40px_rgba(63,95,52,0.12)] sm:px-6 sm:py-7">
+        <div className="login-enter login-enter-form flex flex-1 flex-col">
           {children}
         </div>
 
-        <footer className="login-enter login-enter-footer mt-6 text-center text-sm text-slate-400">
+        <footer className="login-enter login-enter-footer mt-6 text-center text-sm text-[#5f6368]">
           {footer}
         </footer>
       </div>
@@ -63,13 +67,25 @@ export function UserAuthFrame({
   )
 }
 
-export const userAuthFieldClassName =
-  "h-12 rounded-xl border border-slate-700/70 bg-slate-900 px-3.5 text-[15px] text-slate-100 shadow-none placeholder:text-slate-500 focus-visible:border-lime-400 focus-visible:ring-2 focus-visible:ring-lime-400/35 aria-invalid:border-rose-400 aria-invalid:ring-2 aria-invalid:ring-rose-400/40"
+export const userAuthFieldClassName = cn(
+  "h-12 rounded-2xl border border-[#e5e7eb] bg-white pl-11 pr-3.5 text-[15px] text-[#1a1a1a] shadow-none",
+  "placeholder:text-[#9aa0a6]",
+  "focus-visible:border-[#82A767] focus-visible:ring-2 focus-visible:ring-[#82A767]/35",
+  "aria-invalid:border-rose-400 aria-invalid:ring-2 aria-invalid:ring-rose-400/40",
+)
 
-export const userAuthLabelClassName =
-  "text-[13px] font-semibold text-slate-200"
+export const userAuthIconWrapClassName =
+  "pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#9aa0a6]"
+
+export const userAuthLabelClassName = "sr-only"
 
 export const userAuthErrorClassName = "text-xs font-medium text-rose-600"
 
-export const userAuthSubmitClassName =
-  "login-submit h-12 w-full rounded-xl bg-lime-400 text-[15px] font-semibold text-slate-950 transition-[background-color,transform] hover:bg-lime-300 focus-visible:ring-lime-400/40 active:scale-[0.98]"
+export const userAuthSubmitClassName = cn(
+  "login-submit h-12 w-full rounded-full bg-[#82A767] text-[15px] font-semibold text-white",
+  "transition-[background-color,transform] hover:bg-[#73965c]",
+  "focus-visible:ring-[#82A767]/40 active:scale-[0.98]",
+)
+
+export const userAuthLinkClassName =
+  "font-semibold text-[#82A767] transition-colors hover:text-[#6f9158]"
