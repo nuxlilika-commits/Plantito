@@ -16,11 +16,13 @@ import {
 } from "@/components/ui/popover"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
+import { WalletTransactionDetailDrawer } from "@/components/user/wallet-transaction-detail-drawer"
 import { WalletTransactionRow } from "@/components/user/wallet-transaction-row"
 import { useWalletTransactions } from "@/hooks/use-wallet-transactions"
+import type { WalletActivity } from "@/lib/mock/wallet"
 import { cn } from "cn"
 
-const PAGE_SIZE = 7
+const PAGE_SIZE = 8
 
 function parsePageParam(value: string | null) {
   const parsed = Number.parseInt(value ?? "1", 10)
@@ -40,6 +42,7 @@ function TransactionContent() {
   const [query, setQuery] = useState("")
   const [selectedDate, setSelectedDate] = useState<Date | undefined>()
   const [dateOpen, setDateOpen] = useState(false)
+  const [selected, setSelected] = useState<WalletActivity | null>(null)
 
   const filtered = useMemo(() => {
     if (!transactions) return []
@@ -217,9 +220,14 @@ function TransactionContent() {
             </div>
           ) : (
             <>
-              <ul className="space-y-2.5">
+              <ul className="overflow-hidden rounded-2xl bg-slate-800/55">
                 {pageItems.map((item) => (
-                  <WalletTransactionRow key={item.id} item={item} />
+                  <WalletTransactionRow
+                    key={item.id}
+                    item={item}
+                    embedded
+                    onSelect={setSelected}
+                  />
                 ))}
               </ul>
 
@@ -262,6 +270,14 @@ function TransactionContent() {
           )}
         </div>
       )}
+
+      <WalletTransactionDetailDrawer
+        item={selected}
+        open={selected !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelected(null)
+        }}
+      />
     </UserPageFrame>
   )
 }

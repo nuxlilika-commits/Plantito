@@ -39,23 +39,23 @@ export type PlantGrowthOffers = {
 /** All plants → offers. Keys are species id strings. */
 export type GrowthOffersCatalog = Record<string, PlantGrowthOffers>
 
-/** Bundles only on Seed stage (below Sprout min %). */
-export const BUNDLE_SEED_MAX_PROGRESS = 10
+/** Legacy: bundles were seed-only; mature packages no longer use them. */
+export const BUNDLE_SEED_MAX_PROGRESS = 0
 
 export const DEFAULT_BUNDLE_OFFERS: BundleOffer[] = [
   {
     kind: "half",
     name: "Half growth",
-    description: "Seed stage only · jump instantly to 50%.",
+    description: "No longer available.",
     targetProgress: 50,
-    active: true,
+    active: false,
   },
   {
     kind: "mature",
     name: "Instant Growth",
-    description: "Seed stage only · jump instantly to 100%.",
+    description: "No longer available.",
     targetProgress: 100,
-    active: true,
+    active: false,
   },
 ]
 
@@ -67,9 +67,9 @@ export const REMOVED_BOOSTER_IDS = new Set([
 
 export const DEFAULT_BOOSTER_OFFERS: BoosterOffer[] = []
 
-/** Bundles are only buyable on Seed stage. */
-export function canPurchaseBundle(_kind: BundleKind, progress: number) {
-  return Math.max(0, Math.min(100, progress)) < BUNDLE_SEED_MAX_PROGRESS
+/** Growth bundles are retired; mature packages are purchased directly. */
+export function canPurchaseBundle(_kind: BundleKind, _progress: number) {
+  return false
 }
 
 export function defaultPlantOffers(): PlantGrowthOffers {
@@ -308,39 +308,3 @@ export function getBoosterOffer(speciesId: number, id: string) {
   )
 }
 
-/** @deprecated Use getPlantGrowthOffers / savePlantGrowthOffers. */
-export function loadGrowthOffers(): PlantGrowthOffers {
-  return defaultPlantOffers()
-}
-
-/** @deprecated Use savePlantGrowthOffers. */
-export function saveGrowthOffers(_state: PlantGrowthOffers) {
-  // no-op — per-plant API only
-}
-
-export function subscribeGrowthOffersUpdated(onUpdate: () => void) {
-  if (typeof window === "undefined") return () => {}
-
-  function onStorage(event: StorageEvent) {
-    if (event.key === GROWTH_OFFERS_STORAGE_KEY) onUpdate()
-  }
-
-  window.addEventListener(GROWTH_OFFERS_UPDATED_EVENT, onUpdate)
-  window.addEventListener("storage", onStorage)
-  window.addEventListener("focus", onUpdate)
-
-  let channel: BroadcastChannel | null = null
-  try {
-    channel = new BroadcastChannel(GROWTH_OFFERS_BROADCAST)
-    channel.onmessage = () => onUpdate()
-  } catch {
-    channel = null
-  }
-
-  return () => {
-    window.removeEventListener(GROWTH_OFFERS_UPDATED_EVENT, onUpdate)
-    window.removeEventListener("storage", onStorage)
-    window.removeEventListener("focus", onUpdate)
-    channel?.close()
-  }
-}

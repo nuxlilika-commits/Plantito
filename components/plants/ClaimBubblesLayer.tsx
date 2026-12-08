@@ -6,6 +6,8 @@ import { cn } from "cn"
 import type { ClaimBubble } from "@/lib/mock/plant"
 import { useMemberStatus } from "@/components/user/member-status-context"
 
+import "./plant-growth.css"
+
 export type ClaimBubbleResult =
   | { ok: true; amount: number }
   | { ok: false; message?: string }

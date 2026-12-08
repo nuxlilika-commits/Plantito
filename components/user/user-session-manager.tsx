@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Monitor, ShieldCheck } from "lucide-react"
+import { Monitor, Smartphone, Tablet } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -15,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { parseSessionUserAgent } from "@/lib/session-device"
 import {
   loadMyAuthSessions,
   revokeMyAuthSession,
@@ -27,7 +28,17 @@ const sessionDateFormatter = new Intl.DateTimeFormat("en-PH", {
 })
 
 function formatSessionDate(value: string | null) {
-  return value ? sessionDateFormatter.format(new Date(value)) : "Not available"
+  return value ? sessionDateFormatter.format(new Date(value)) : "—"
+}
+
+function DeviceIcon({
+  kind,
+}: {
+  kind: ReturnType<typeof parseSessionUserAgent>["kind"]
+}) {
+  const Icon =
+    kind === "phone" ? Smartphone : kind === "tablet" ? Tablet : Monitor
+  return <Icon className="size-5" aria-hidden />
 }
 
 export function UserSessionManager() {
@@ -82,110 +93,88 @@ export function UserSessionManager() {
     <>
       <section
         aria-labelledby="active-sessions-title"
-        className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-800/90 via-slate-900 to-cyan-950/30 p-5 ring-1 ring-cyan-300/20"
+        className="space-y-4"
       >
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -left-12 -top-14 size-44 rounded-full bg-cyan-400/10 blur-3xl"
-        />
-        <div className="relative space-y-4">
-          <div className="flex items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-cyan-400/10 text-cyan-200 ring-1 ring-cyan-300/20">
-              <ShieldCheck className="size-5" aria-hidden />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h2
-                id="active-sessions-title"
-                className="text-base font-semibold text-slate-100"
-              >
-                Active sessions
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Review devices signed in to your account.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={loading}
-              onClick={() => void refreshSessions()}
-              className="text-slate-300 hover:bg-slate-700/70 hover:text-slate-50"
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2
+              id="active-sessions-title"
+              className="text-base font-semibold text-slate-50"
             >
-              Refresh
-            </Button>
+              Active sessions
+            </h2>
+            <p className="mt-1 text-sm text-slate-300">
+              Devices signed in to your account.
+            </p>
           </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={loading}
+            onClick={() => void refreshSessions()}
+            className="shrink-0 text-slate-200 hover:bg-slate-700 hover:text-white"
+          >
+            Refresh
+          </Button>
+        </div>
 
-          {loadError ? (
-            <p className="text-sm text-rose-300" role="alert">
-              Could not load sessions: {loadError}
-            </p>
-          ) : loading ? (
-            <p className="text-sm text-slate-400" role="status">
-              Loading active sessions…
-            </p>
-          ) : sessions.length === 0 ? (
-            <p className="rounded-xl bg-slate-950/40 p-4 text-sm text-slate-400 ring-1 ring-slate-800/80">
-              No active sessions were found.
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {sessions.map((session) => (
+        {loadError ? (
+          <p className="text-sm text-rose-300" role="alert">
+            {loadError}
+          </p>
+        ) : loading ? (
+          <p className="text-sm text-slate-300" role="status">
+            Loading…
+          </p>
+        ) : sessions.length === 0 ? (
+          <p className="text-sm text-slate-300">No active sessions.</p>
+        ) : (
+          <ul className="space-y-3">
+            {sessions.map((session) => {
+              const info = parseSessionUserAgent(session.userAgent)
+              return (
                 <li
                   key={session.id}
-                  className="flex min-w-0 items-start gap-3 rounded-2xl bg-slate-950/45 p-4 ring-1 ring-slate-700/70"
+                  className="flex items-center gap-3"
                 >
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-cyan-200 ring-1 ring-slate-700">
-                    <Monitor className="size-5" aria-hidden />
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-slate-200">
+                    <DeviceIcon kind={info.kind} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-medium text-slate-100">
-                        {session.isCurrent ? "This device" : "Signed-in device"}
+                    <div className="flex min-w-0 items-center gap-2">
+                      <p className="truncate text-sm font-semibold text-slate-50">
+                        {info.device}
                       </p>
                       {session.isCurrent ? (
-                        <span className="rounded-full bg-lime-400/10 px-2 py-0.5 text-[10px] font-medium text-lime-300 ring-1 ring-lime-400/20">
-                          Current
+                        <span className="shrink-0 text-[11px] font-semibold text-lime-300">
+                          This device
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-1 break-all text-xs leading-relaxed text-slate-400">
-                      {session.userAgent ?? "Device details unavailable"}
+                    <p className="mt-0.5 truncate text-sm text-slate-300">
+                      {info.browser}
                     </p>
-                    <p className="mt-2 text-[11px] text-slate-500">
-                      Created {formatSessionDate(session.createdAt)}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">
-                      Last active {formatSessionDate(session.refreshedAt)}
+                    <p className="mt-1 text-xs text-slate-400">
+                      Active {formatSessionDate(session.refreshedAt)}
                     </p>
                   </div>
                   {!session.isCurrent ? (
                     <Button
                       type="button"
-                      variant="destructive"
                       size="sm"
                       disabled={revoking}
                       onClick={() => setSelectedSession(session)}
+                      className="shrink-0 bg-rose-500 text-white hover:bg-rose-400"
                     >
                       Revoke
                     </Button>
                   ) : null}
                 </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="flex items-start gap-3 rounded-xl bg-cyan-400/5 p-3.5 ring-1 ring-cyan-400/15">
-            <ShieldCheck
-              className="mt-0.5 size-4 shrink-0 text-cyan-300"
-              aria-hidden
-            />
-            <p className="text-xs leading-relaxed text-slate-400">
-              Revoking a session prevents it from refreshing. Its current
-              access token may remain valid until it expires.
-            </p>
-          </div>
-        </div>
+              )
+            })}
+          </ul>
+        )}
       </section>
 
       <AlertDialog
@@ -198,8 +187,9 @@ export function UserSessionManager() {
           <AlertDialogHeader>
             <AlertDialogTitle>Revoke this session?</AlertDialogTitle>
             <AlertDialogDescription className="text-slate-400">
-              This device will need to sign in again. Its current access token
-              may remain valid until it expires.
+              {selectedSession
+                ? `${parseSessionUserAgent(selectedSession.userAgent).device} will need to sign in again.`
+                : "That device will need to sign in again."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="border-slate-800 bg-slate-950/50">
@@ -217,7 +207,7 @@ export function UserSessionManager() {
                 void revokeSelectedSession()
               }}
             >
-              {revoking ? "Revoking…" : "Revoke session"}
+              {revoking ? "Revoking…" : "Revoke"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

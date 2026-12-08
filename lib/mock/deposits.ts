@@ -11,6 +11,8 @@ export type Deposit = {
   amount: number
   method: PaymentMethod
   reference: string
+  /** Public URL of the uploaded payment receipt image. */
+  receiptUrl?: string | null
   status: DepositStatus
   requestedAt: string
   reviewedAt: string | null

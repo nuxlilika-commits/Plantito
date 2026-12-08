@@ -1,7 +1,10 @@
+"use client"
+
 import type { Ref } from "react"
 import Image from "next/image"
 import Link from "next/link"
 
+import { useMemberPlant } from "@/components/user/member-plant-context"
 import { cn } from "cn"
 
 const sizeMap = {
@@ -32,6 +35,8 @@ type UserPlantButtonProps = {
   /** Optional ref target for the lime disc (nav cradle measurement). */
   discRef?: Ref<HTMLSpanElement>
   countdown?: string
+  /** Ready-to-claim harvest bubbles waiting on the plant page. */
+  claimableCount?: number
 }
 
 /** Lime leaf disc matching the Plant FAB in the mobile nav. */
@@ -41,25 +46,37 @@ export function UserPlantButton({
   className,
   discRef,
   countdown,
+  claimableCount,
 }: UserPlantButtonProps) {
+  const { plant } = useMemberPlant()
   const dims = sizeMap[size]
+  const resolvedClaimable =
+    claimableCount ?? plant?.harvestClaimableCount ?? 0
+  const hasClaim = resolvedClaimable > 0
+  const claimLabel = resolvedClaimable > 99 ? "99+" : String(resolvedClaimable)
+  const ariaLabel = hasClaim
+    ? `Open your plant, ${resolvedClaimable} harvest${resolvedClaimable === 1 ? "" : "s"} ready to claim`
+    : countdown
+      ? `Open your plant, ${countdown} remaining`
+      : "Open your plant"
 
   return (
     <Link
       href="/user/plant"
-      aria-label={countdown ? `Open your plant, ${countdown} remaining` : "Open your plant"}
+      aria-label={ariaLabel}
       aria-current={active ? "page" : undefined}
-      className={cn("group inline-flex items-center justify-center", className)}
+      className={cn("group relative inline-flex items-center justify-center", className)}
     >
       <span
         ref={discRef}
         className={cn(
           "flex items-center justify-center overflow-hidden rounded-full bg-lime-400 text-slate-950 transition-transform duration-200 group-hover:scale-[1.04] group-active:scale-95",
           dims.button,
-          active && "ring-2 ring-lime-300/50"
+          active && "ring-2 ring-lime-300/50",
+          hasClaim && "ring-2 ring-amber-300/70",
         )}
       >
-        {countdown ? (
+        {countdown && !hasClaim ? (
           <span className="font-mono text-[10px] font-semibold tabular-nums text-slate-950" aria-live="polite">
             {countdown}
           </span>
@@ -74,6 +91,17 @@ export function UserPlantButton({
           />
         )}
       </span>
+      {hasClaim ? (
+        <span
+          className={cn(
+            "absolute -top-0.5 -right-0.5 z-10 flex min-w-5 items-center justify-center rounded-full bg-amber-300 px-1 font-bold text-slate-950 ring-2 ring-slate-950",
+            size === "lg" ? "h-5 text-[10px]" : "h-4 min-w-4 text-[9px]",
+          )}
+          aria-hidden
+        >
+          {claimLabel}
+        </span>
+      ) : null}
     </Link>
   )
 }

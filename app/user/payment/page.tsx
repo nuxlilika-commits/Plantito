@@ -12,10 +12,13 @@ import { PlantMatureImage } from "@/components/plants/PlantMatureImage"
 import { Button } from "@/components/ui/button"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
+import { useMemberPlant } from "@/components/user/member-plant-context"
 import { useMemberStatus } from "@/components/user/member-status-context"
 import { useWalletState } from "@/hooks/use-wallet-state"
+import { getPackageOfferMetrics } from "@/lib/mock/package-offers"
 import {
   formatDuration,
+  MIN_PACKAGE_PRICE,
   type WateringPackage,
 } from "@/lib/mock/packages"
 import {
@@ -59,12 +62,15 @@ function isBundleKind(value: string | null): value is BundleKind {
 function PackagePaymentContent() {
   const router = useRouter()
   const { canPerformActions } = useMemberStatus()
+  const { refresh: refreshPlant } = useMemberPlant()
   const searchParams = useSearchParams()
   const packageId = searchParams.get("packageId")
+  const amountParam = searchParams.get("amount")
   const bundleKind = searchParams.get("bundleKind")
   const speciesIdParam = searchParams.get("speciesId")
   const isBundleCheckout =
     searchParams.has("bundleKind") || searchParams.has("speciesId")
+  const requestedAmount = Number(amountParam)
 
   const { wallet, loading: walletLoading, error: walletError } = useWalletState()
   const [ready, setReady] = useState(false)
@@ -150,7 +156,18 @@ function PackagePaymentContent() {
 
   const walletBalance = wallet?.deposit ?? 0
   const walletBalanceLabel = "Deposit balance"
-  const checkoutPrice = bundle?.price ?? pkg?.price ?? 0
+  const customInvestAmount =
+    !bundle &&
+    pkg &&
+    Number.isFinite(requestedAmount) &&
+    requestedAmount >= MIN_PACKAGE_PRICE
+      ? requestedAmount
+      : null
+  const checkoutPrice =
+    bundle?.price ?? customInvestAmount ?? pkg?.price ?? 0
+  const packageMetrics = pkg
+    ? getPackageOfferMetrics(pkg, customInvestAmount ?? undefined)
+    : null
   const walletInsufficient = walletBalance < checkoutPrice
 
   const canPay = useMemo(() => {
@@ -214,15 +231,25 @@ function PackagePaymentContent() {
           description: `"${milestone.pkg.name}" · grows ${formatDuration(milestone.pkg.durationMinutes)} · harvest ${pesoFormatter.format(milestone.claimAmount)}`,
         })
       } else if (pkg) {
-        await purchasePackageFromDatabase(pkg.id)
-        const estimatedEarnings =
-          (pkg.price * pkg.earningsPercent) / 100
+        if (
+          !Number.isFinite(checkoutPrice) ||
+          checkoutPrice < MIN_PACKAGE_PRICE
+        ) {
+          toast.error("Invalid investment amount", {
+            description: `Minimum investment is ${pesoFormatter.format(MIN_PACKAGE_PRICE)}.`,
+          })
+          return
+        }
+        await purchasePackageFromDatabase(pkg.id, checkoutPrice)
+        const metrics = getPackageOfferMetrics(pkg, checkoutPrice)
         toast.success("Plan started", {
-          description: `"${pkg.name}" · grows ${formatDuration(pkg.durationMinutes)} · harvest ${pesoFormatter.format(estimatedEarnings)}`,
+          description: `${pesoFormatter.format(metrics.price)} will become ${pesoFormatter.format(metrics.harvest)} in ${formatDuration(pkg.durationMinutes)}`,
         })
       } else {
         return
       }
+      // Sync plant context before replace so Plant paints the new session.
+      await refreshPlant({ sync: true })
       router.replace("/user/plant")
     } catch (error) {
       toast.error("Payment could not be completed", {
@@ -237,16 +264,9 @@ function PackagePaymentContent() {
   return (
     <UserPageFrame
       withBottomNav={false}
+      bodyClassName="min-h-0"
       header={
         <UserPageHeader
-          title="Payment"
-          description={
-            walletInsufficient
-              ? "Not enough deposit balance. Deposit funds to continue."
-              : bundle
-                ? "Use your deposit balance to apply this growth bundle."
-                : "Use your deposit balance to start this plan."
-          }
           backHref="/user/package"
           backLabel="Back to plans"
           hideAvatar
@@ -277,104 +297,115 @@ function PackagePaymentContent() {
           </Button>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
           {walletError || dataError ? (
-            <p className="text-sm text-rose-300" role="alert">
+            <p className="shrink-0 text-sm text-rose-300" role="alert">
               Checkout data could not be loaded: {walletError ?? dataError}
             </p>
           ) : null}
-          <div className="overflow-hidden rounded-2xl bg-slate-800/70 ring-1 ring-slate-700/60">
-            <div className="grid grid-cols-[36%_64%]">
-              <div className="relative min-h-[8.5rem] self-stretch bg-slate-950/35 ring-1 ring-inset ring-slate-700/40">
-                {bundle ? (
-                  <div className="absolute inset-0 flex items-center justify-center p-2">
-                    <Image
-                      src={
-                        bundle.kind === "half"
-                          ? "/icons/Half-Growth.png"
-                          : "/icons/Instant-Growth.png"
-                      }
-                      alt=""
-                      width={128}
-                      height={128}
-                      loading="eager"
-                      className="size-full max-w-[8rem] object-contain"
-                      style={{
-                        filter:
-                          bundle.kind === "half"
-                            ? "brightness(0) invert(1) sepia(1) saturate(8) hue-rotate(145deg)"
-                            : "brightness(0) invert(1) sepia(1) saturate(8) hue-rotate(45deg)",
-                      }}
-                    />
-                  </div>
-                ) : checkoutSpecies ? (
-                  <div className="absolute inset-0 flex items-center justify-center p-2">
-                    <PlantMatureImage
-                      species={checkoutSpecies}
-                      className="size-full max-w-[8rem]"
-                      loading="eager"
-                    />
-                  </div>
-                ) : (
-                  <PackageToolIcon
-                    imageSrc={pkg?.imageDataUrl}
-                    className="absolute inset-0 size-full rounded-none ring-0"
-                  />
-                )}
-              </div>
-              <div className="flex min-w-0 flex-col justify-center gap-2 px-3 py-3">
-                <div className="space-y-1">
-                  <p className="truncate text-sm font-semibold text-slate-50">
-                    {checkoutName}
-                  </p>
-                  {pkg ? (
-                    <p className="text-[11px] text-slate-400">
-                      {formatDuration(pkg.durationMinutes)} · +
-                      {pkg.growthBonus} growth
-                    </p>
-                  ) : bundle ? (
-                    <p className="text-[11px] text-slate-400">
-                      Instant growth · to {bundle.targetProgress}%
-                    </p>
-                  ) : null}
-                </div>
-                {pkg ? (
-                  <p className="text-[11px] text-slate-500">
-                    Harvest{" "}
-                    {pesoFormatter.format(
-                      pkg.price * pkg.earningsPercent / 100,
-                    )}{" "}
-                    when complete
-                  </p>
-                ) : null}
-              </div>
-            </div>
-          </div>
 
-          <div className="space-y-3 rounded-2xl bg-slate-800/60 p-4 ring-1 ring-slate-700/60">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-xs font-medium tracking-[0.14em] text-slate-400 uppercase">
-                {bundle ? "Bundle amount" : "Plan amount"}
-              </p>
-              <p className="font-mono text-lg font-semibold tabular-nums text-lime-300">
-                {pesoFormatter.format(checkoutPrice)}
-              </p>
+          <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[1.75rem] bg-slate-800/70 ring-1 ring-slate-700/60">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(34,211,238,0.14),transparent_62%)]"
+            />
+            <div className="relative z-10 flex min-h-0 flex-1 items-end justify-center px-4 pb-2 pt-6">
+              {bundle ? (
+                <Image
+                  src={
+                    bundle.kind === "half"
+                      ? "/icons/Half-Growth.png"
+                      : "/icons/Instant-Growth.png"
+                  }
+                  alt=""
+                  width={280}
+                  height={280}
+                  loading="eager"
+                  className="h-full max-h-[22rem] w-auto max-w-[85%] object-contain drop-shadow-[0_16px_28px_rgba(0,0,0,0.4)]"
+                  style={{
+                    filter:
+                      bundle.kind === "half"
+                        ? "brightness(0) invert(1) sepia(1) saturate(8) hue-rotate(145deg)"
+                        : "brightness(0) invert(1) sepia(1) saturate(8) hue-rotate(45deg)",
+                  }}
+                />
+              ) : checkoutSpecies ? (
+                <PlantMatureImage
+                  species={checkoutSpecies}
+                  className="h-full max-h-[22rem] w-auto max-w-[85%] drop-shadow-[0_16px_28px_rgba(0,0,0,0.4)]"
+                  loading="eager"
+                />
+              ) : (
+                <PackageToolIcon
+                  imageSrc={pkg?.imageDataUrl}
+                  className="h-full max-h-[18rem] w-auto max-w-[70%] rounded-none ring-0"
+                />
+              )}
             </div>
+            <div className="relative z-10 shrink-0 space-y-1 px-4 pb-5 pt-2 text-center">
+              <p className="truncate text-lg font-semibold tracking-tight text-slate-50">
+                {checkoutName}
+              </p>
+              {bundle ? (
+                <p className="text-[13px] text-slate-400">
+                  Instant growth · to {bundle.targetProgress}%
+                </p>
+              ) : null}
+            </div>
+          </section>
+
+          <div className="shrink-0 space-y-3 rounded-2xl bg-slate-800/60 p-4 ring-1 ring-slate-700/60">
+            {pkg && packageMetrics ? (
+              <p className="rounded-xl bg-slate-950/45 px-3 py-3 text-center text-[15px] leading-snug text-slate-200 ring-1 ring-slate-700/50">
+                <span className="font-semibold tabular-nums text-slate-50">
+                  {pesoFormatter.format(packageMetrics.price)}
+                </span>
+                {" will become "}
+                <span className="font-semibold tabular-nums text-lime-300">
+                  {pesoFormatter.format(packageMetrics.harvest)}
+                </span>
+                {" in "}
+                <span className="font-semibold tabular-nums text-cyan-300">
+                  {formatDuration(pkg.durationMinutes)}
+                </span>
+              </p>
+            ) : (
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs font-medium tracking-[0.14em] text-slate-400 uppercase">
+                  Bundle amount
+                </p>
+                <p className="text-lg font-semibold tabular-nums text-lime-300">
+                  {pesoFormatter.format(checkoutPrice)}
+                </p>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-950/45 px-3 py-2.5 ring-1 ring-slate-700/50">
               <p className="inline-flex items-center gap-1.5 text-xs text-slate-400">
                 <Wallet className="size-3.5 text-emerald-400" aria-hidden />
                 {walletBalanceLabel}
               </p>
-              <p className="font-mono text-sm font-medium tabular-nums text-emerald-400">
+              <p className="text-sm font-medium tabular-nums text-emerald-400">
                 {pesoFormatter.format(walletBalance)}
               </p>
             </div>
+            {!walletInsufficient && pkg ? (
+              <p className="text-xs text-slate-500">
+                After payment your balance will be{" "}
+                <span className="tabular-nums text-slate-300">
+                  {pesoFormatter.format(walletBalance - checkoutPrice)}
+                </span>
+                .
+              </p>
+            ) : null}
             {walletInsufficient ? (
               <div
                 className="flex items-center justify-between gap-3 rounded-xl bg-rose-400/10 px-3 py-2.5 text-xs text-rose-200 ring-1 ring-rose-400/20"
                 role="status"
               >
-                <p>Not enough deposit balance to pay for this item.</p>
+                <p>
+                  Need {pesoFormatter.format(checkoutPrice - walletBalance)} more
+                  to pay.
+                </p>
                 <Link
                   href="/user/wallet/deposit"
                   className="shrink-0 font-semibold text-lime-300 underline underline-offset-2 hover:text-lime-200"
@@ -387,12 +418,12 @@ function PackagePaymentContent() {
               <p className="text-xs text-slate-500">
                 {bundle
                   ? "Paying with your deposit balance applies the bundle instantly."
-                  : "Paying with balance deducts the amount now and starts your auto-grow plan."}
+                  : "Paying deducts the price now and starts your grow plan."}
               </p>
             ) : null}
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid shrink-0 grid-cols-2 gap-2.5">
             <Button
               type="button"
               variant="outline"
@@ -407,11 +438,7 @@ function PackagePaymentContent() {
               className="h-11 bg-lime-400 font-medium text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
               onClick={onPay}
             >
-              {paying
-                ? "Paying…"
-                : bundle
-                  ? "Pay & apply bundle"
-                  : "Start plan from balance"}
+              {paying ? "Paying…" : bundle ? "Pay & apply bundle" : "Invest"}
             </Button>
           </div>
         </div>

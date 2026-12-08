@@ -11,7 +11,7 @@ type UserPageFrameProps = {
   /** Reserve space for the docked bottom nav (off on plant / auth). */
   withBottomNav?: boolean
   /** Vertical rhythm inside the scroll body. */
-  gap?: "md" | "lg"
+  gap?: "none" | "md" | "lg"
   className?: string
   /** Extra classes for the scroll/flex body. */
   bodyClassName?: string
@@ -49,7 +49,7 @@ export function UserPageFrame({
         className={cn(
           "relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-4",
           header ? "pt-4" : "pt-6",
-          gap === "lg" ? "gap-6" : "gap-5",
+          gap === "none" ? "gap-0" : gap === "lg" ? "gap-6" : "gap-5",
           withBottomNav
             ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
             : "pb-[max(2rem,env(safe-area-inset-bottom))]",

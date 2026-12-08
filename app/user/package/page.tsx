@@ -1,56 +1,56 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useState } from "react"
-import Image from "next/image"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { useRouter } from "next/navigation"
-import { Gauge, LockKeyhole } from "lucide-react"
+import { Gauge } from "lucide-react"
 import { toast } from "sonner"
 
 import { PlantMatureImage } from "@/components/plants/PlantMatureImage"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from "@/components/ui/drawer"
+import { Input } from "@/components/ui/input"
+import { Slider } from "@/components/ui/slider"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
+import { useMemberPlant } from "@/components/user/member-plant-context"
 import { useMemberStatus } from "@/components/user/member-status-context"
 import { useWalletState } from "@/hooks/use-wallet-state"
 import { cn } from "cn"
+import { type BoosterOffer } from "@/lib/mock/growth-offers"
 import {
-  canPurchaseBundle,
-  priceForBundleFromPackages,
-  type BoosterOffer,
-  type BundleKind,
-} from "@/lib/mock/growth-offers"
+  getPackageOfferMetrics,
+  rankPackageOffers,
+} from "@/lib/mock/package-offers"
 import {
   buildPlantPackageBoardsFromState,
   type PlantPackageBoard,
-  type StageInvestment,
 } from "@/lib/mock/milestone-plans"
 import {
+  expirePackageNotes,
   formatDuration,
-  formatEarningsPercent,
+  MIN_PACKAGE_PRICE,
   type WateringPackage,
 } from "@/lib/mock/packages"
-import {
-  claimAmountFromPackage,
-  formatCountdown,
-  growthPercentFromPackage,
-} from "@/lib/mock/plant"
+import { formatCountdown } from "@/lib/mock/plant"
 import { type PlantSpecies } from "@/lib/mock/plant-species"
 import {
   APP_DATA_UPDATED_EVENT,
   loadBoosterOffers,
-  loadGrowthBundles,
   loadUserPlantMarketState,
-  type GrowthBundleOffer,
+  purchasePackage,
   type PlantMarketPurchase,
 } from "@/lib/supabase/data"
 
@@ -61,227 +61,116 @@ const pesoFormatter = new Intl.NumberFormat("en-PH", {
   maximumFractionDigits: 2,
 })
 
-function StageInvestmentRow({
-  stage,
-  canStart,
-  onStart,
-}: {
-  stage: StageInvestment
-  canStart: boolean
-  onStart: (pkg: WateringPackage) => void
-}) {
-  const active = stage.status === "active"
-  const pkg = stage.pkg
-
-  return (
-    <div className="flex items-center gap-3 rounded-xl bg-slate-900/55 px-3 py-2.5 ring-1 ring-slate-700/60">
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-slate-50">
-          {stage.shortLabel}
-        </p>
-        {active && pkg ? (
-          <p className="mt-0.5 truncate text-[11px] tabular-nums text-slate-500">
-            {formatDuration(pkg.durationMinutes)} · Earn {pesoFormatter.format(claimAmountFromPackage(pkg))}
-          </p>
-        ) : null}
-      </div>
-      {active && pkg ? (
-        <div className="flex shrink-0 items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            disabled={!canStart}
-            className="h-8 min-w-[4.5rem] bg-lime-400 px-3 font-medium text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
-            onClick={() => onStart(pkg)}
-          >
-            Invest {pesoFormatter.format(pkg.price)}
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
 function PlantPackageCard({
   board,
   canStart,
-  canPerformActions,
   investmentRunning,
+  balance,
   imageLoading,
-  bundles,
-  allowNextPlantBundle,
   onStart,
-  onBuyBundle,
 }: {
   board: PlantPackageBoard
   canStart: boolean
-  canPerformActions: boolean
   investmentRunning: boolean
+  balance: number
   imageLoading: "eager" | "lazy"
-  bundles: GrowthBundleOffer[]
-  allowNextPlantBundle: boolean
   onStart: (pkg: WateringPackage) => void
-  onBuyBundle: (kind: BundleKind, speciesId: number) => void
 }) {
-  const activeStages = board.stages.filter(
-    (s) => s.status === "active" && s.pkg !== null,
-  )
+  const pkg = board.pkg ? expirePackageNotes(board.pkg) : null
+  const metrics = pkg
+    ? getPackageOfferMetrics(pkg, MIN_PACKAGE_PRICE)
+    : null
+  const affordable = balance >= MIN_PACKAGE_PRICE
+  const promo = pkg?.notes?.trim() || ""
 
   return (
-    <div
+    <article
       className={cn(
-        "overflow-hidden bg-slate-800/70 ring-1 ring-slate-700/60",
-        board.finished && !board.isCurrent && "opacity-80",
+        "overflow-hidden rounded-[1.5rem] bg-slate-800 shadow-[0_10px_28px_rgba(31,44,28,0.12)] ring-1 transition-[ring-color,transform,box-shadow] duration-200",
+        promo
+          ? "ring-amber-500/45 hover:ring-amber-500/65"
+          : "ring-slate-700/80 hover:ring-slate-600",
       )}
     >
-      <div className="grid grid-cols-[38%_62%]">
-        <div className="relative min-h-[9rem] self-stretch bg-slate-950/40 ring-1 ring-inset ring-slate-700/40">
-          <div className="absolute inset-0 flex items-center justify-center p-3">
-            <PlantMatureImage
-              species={board.species}
-              className="size-full max-w-[8rem]"
-              loading={imageLoading}
-            />
-          </div>
-          {!board.finished && !board.isCurrent ? (
-            <span className="absolute top-2 left-2 z-10 rounded-full bg-amber-300/95 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-950 uppercase shadow-sm">
-              Next
-            </span>
-          ) : null}
-        </div>
+      <div className="relative overflow-hidden bg-gradient-to-b from-slate-950 via-slate-900/40 to-slate-800 px-4 pt-5 pb-2">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_35%,rgba(79,111,65,0.18),transparent_62%)]"
+        />
+        <h3
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-1/2 z-0 -translate-y-[58%] px-3 text-center text-[clamp(2.75rem,14vw,4.25rem)] leading-none font-black tracking-[-0.04em] text-slate-100/[0.08] uppercase select-none"
+        >
+          {board.species.name}
+        </h3>
+        <span className="sr-only">{board.species.name}</span>
+        {promo ? (
+          <span className="absolute top-3 left-3 z-10 inline-flex max-w-[60%] items-center rounded-md bg-amber-100 px-1.5 py-1 text-[10px] font-semibold tracking-wide text-amber-900 ring-1 ring-amber-500/40">
+            <span className="truncate">{promo}</span>
+          </span>
+        ) : null}
+        {pkg ? (
+          <span
+            className="absolute top-3 right-3 z-10 inline-flex items-center rounded-full bg-slate-950/80 px-2 py-1 text-[11px] font-semibold tabular-nums text-lime-300 ring-1 ring-lime-400/30"
+            title={`${pkg.earningsPercent}% earnings`}
+          >
+            +{pkg.earningsPercent}%
+          </span>
+        ) : null}
 
-        <div className="flex min-h-[9rem] min-w-0 flex-col justify-between gap-3 px-3.5 py-3.5">
-          <div className="space-y-1">
-            <p className="text-[11px] font-medium tracking-[0.14em] text-cyan-300 uppercase">
-              Plant package
-            </p>
-            <p className="truncate text-lg font-semibold tracking-tight text-slate-50">
-              {board.species.name}
-            </p>
-            <p className="text-xs text-slate-400">
-              {board.finished
-                ? `Finished plant · Lv ${board.species.unlockLevel}`
-                : `Lv ${board.level} · ${board.stageLabel}`}
-            </p>
-            <p className="text-[11px] leading-relaxed text-slate-500">
-              {board.species.description}
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            {!board.finished ? (
-              <div
-                className="h-1.5 overflow-hidden rounded-full bg-slate-950/70"
-                role="progressbar"
-                aria-valuenow={Math.round(board.progress)}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label={`${board.species.name} growth ${Math.round(board.progress)}%`}
-              >
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-lime-400"
-                  style={{ width: `${board.progress}%` }}
-                />
-              </div>
-            ) : null}
-
-          </div>
+        <div className="relative z-[1] mx-auto flex h-[11.5rem] w-full max-w-[15rem] items-end justify-center">
+          <PlantMatureImage
+            species={board.species}
+            className="h-full w-auto max-w-full drop-shadow-[0_18px_28px_rgba(31,44,28,0.28)]"
+            loading={imageLoading}
+            sizes="240px"
+          />
         </div>
       </div>
 
-      {!board.finished && !investmentRunning ? (
-        <div className="space-y-3 border-t border-slate-700/50 bg-slate-950/25 px-3 py-3">
-          {activeStages.length > 0 ? (
-            <ul className="space-y-2">
-              {activeStages.map((stage) => (
-                <li key={`${board.species.id}-${stage.stageKey}`}>
-                  <StageInvestmentRow
-                    stage={stage}
-                    canStart={canStart}
-                    onStart={onStart}
-                  />
-                </li>
-              ))}
-            </ul>
-          ) : board.stages.some((stage) => stage.status === "active") ? (
-            <p className="text-xs text-slate-500">
-              Growth plans are not configured right now.
-            </p>
-          ) : null}
+      <div className="space-y-3 px-4 pt-3 pb-4">
+        {metrics && pkg ? (
+          <p className="text-[13px] leading-relaxed text-slate-300">
+            <span className="font-semibold tabular-nums text-slate-50">
+              {pesoFormatter.format(metrics.price)}
+            </span>
+            {" will become "}
+            <span className="font-semibold tabular-nums text-lime-400">
+              {pesoFormatter.format(metrics.harvest)}
+            </span>
+            {" in "}
+            <span className="font-semibold tabular-nums text-cyan-300">
+              {formatDuration(metrics.durationMinutes)}
+            </span>
+          </p>
+        ) : null}
 
-          {bundles.length > 0 ? (
-            <div className="space-y-2">
-              <p className="px-0.5 text-[11px] font-medium tracking-[0.14em] text-slate-500 uppercase">
-                Instant bundles
-              </p>
-              <ul className="space-y-2">
-                {bundles.map((bundle) => {
-                  const price = bundle.price
-                  const stageOk = canPurchaseBundle(
-                    bundle.kind,
-                    board.progress,
-                  )
-                  const plantEligible = board.isCurrent || allowNextPlantBundle
-                  const enabled = canPerformActions && plantEligible && stageOk
-                  const disabledHint = !plantEligible
-                    ? "Finish your current plant at 100% first"
-                    : !canPerformActions
-                      ? "Account actions are unavailable"
-                      : "Only while still on Seed stage"
-                  return (
-                    <li key={bundle.kind}>
-                      <button
-                        type="button"
-                        disabled={!enabled}
-                        onClick={() =>
-                          onBuyBundle(bundle.kind, board.species.id)
-                        }
-                        className={cn(
-                          "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ring-1 transition-colors",
-                          enabled
-                            ? "bg-slate-900/70 ring-slate-700/70 hover:bg-slate-900 hover:ring-violet-400/30"
-                            : "cursor-not-allowed bg-slate-950/40 opacity-55 ring-slate-800/60",
-                        )}
-                      >
-                        <Image
-                          src={
-                            bundle.kind === "half"
-                              ? "/icons/Half-Growth.png"
-                              : "/icons/Instant-Growth.png"
-                          }
-                          alt=""
-                          width={32}
-                          height={32}
-                          className="size-8 shrink-0 object-contain"
-                          style={{
-                            filter:
-                              bundle.kind === "half"
-                                ? "brightness(0) invert(1) sepia(1) saturate(8) hue-rotate(145deg)"
-                                : "brightness(0) invert(1) sepia(1) saturate(8) hue-rotate(45deg)",
-                          }}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-medium text-slate-100">
-                            {bundle.name}
-                          </span>
-                          <span className="block text-[11px] text-slate-500">
-                            {enabled ? bundle.description : disabledHint}
-                          </span>
-                        </span>
-                        <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-lime-300">
-                          {pesoFormatter.format(price)}
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          ) : null}
+        {!investmentRunning && pkg && metrics ? (
+          <Button
+            type="button"
+            size="sm"
+            disabled={!canStart || !affordable}
+            className={cn(
+              "h-11 w-full rounded-xl text-[14px] font-semibold tracking-wide disabled:!cursor-not-allowed disabled:opacity-100",
+              affordable
+                ? "bg-lime-400 text-slate-950 hover:bg-lime-300 disabled:!bg-slate-700 disabled:!text-slate-400"
+                : "bg-slate-700 text-slate-300 ring-1 ring-slate-600",
+            )}
+            onClick={() => onStart(pkg)}
+          >
+            {!affordable
+              ? `Short ${pesoFormatter.format(MIN_PACKAGE_PRICE - balance)}`
+              : "Invest"}
+          </Button>
+        ) : null}
 
-        </div>
-      ) : null}
-    </div>
+        {investmentRunning ? (
+          <p className="text-sm text-slate-500">
+            Another plan is growing. Wait for it to finish.
+          </p>
+        ) : null}
+      </div>
+    </article>
   )
 }
 
@@ -316,7 +205,7 @@ function ActivePlanCard({
             {plan.packageName}
           </p>
           <p className="mt-0.5 text-xs text-slate-400">
-            {session ? "Growing in the background" : "Ready to harvest"}
+            Growing in the background
           </p>
         </div>
       </div>
@@ -347,14 +236,10 @@ function ActivePlanCard({
             />
           </div>
           <p className="text-[11px] text-slate-500">
-            Harvest {pesoFormatter.format(plan.claimAmount)} when chips appear
+            Harvest {pesoFormatter.format(plan.claimAmount)} when ready
           </p>
         </div>
-      ) : (
-        <p className="text-xs text-slate-500">
-          Harvest {pesoFormatter.format(plan.claimAmount)} on your plant.
-        </p>
-      )}
+      ) : null}
 
       {session && boosters.length > 0 ? (
         <div className="space-y-2 border-t border-slate-700/50 pt-3">
@@ -379,7 +264,7 @@ function ActivePlanCard({
                       remaining time
                     </span>
                   </span>
-                  <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-lime-300">
+                  <span className="shrink-0 text-xs font-semibold tabular-nums text-lime-300">
                     {pesoFormatter.format(booster.price)}
                   </span>
                 </button>
@@ -400,46 +285,16 @@ function ActivePlanCard({
   )
 }
 
-function LockedPlantCard({ species }: { species: PlantSpecies }) {
-  return (
-    <div className="flex items-center gap-3 border border-dashed border-slate-700/70 bg-slate-950/35 p-4">
-      <div className="relative size-14 shrink-0 overflow-hidden rounded-xl bg-slate-950/60 ring-1 ring-slate-800">
-        <PlantMatureImage
-          species={species}
-          className="size-full opacity-35 blur-[0.5px]"
-        />
-        <div className="absolute inset-0 flex items-center justify-center bg-slate-950/70">
-          <LockKeyhole
-            className="size-3 text-slate-200"
-            strokeWidth={2.25}
-            aria-hidden
-          />
-        </div>
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1.5 text-[11px] font-medium tracking-[0.14em] text-slate-400 uppercase">
-          <LockKeyhole className="size-3" aria-hidden />
-          Next plant · Lv {species.unlockLevel} · locked
-        </p>
-        <p className="truncate text-base font-semibold text-slate-300">
-          {species.name}
-        </p>
-      </div>
-    </div>
-  )
-}
-
 export default function PackagePage() {
   const router = useRouter()
   const { canPerformActions } = useMemberStatus()
+  const { refresh: refreshPlant } = useMemberPlant()
   const { wallet, loading: walletLoading, error: walletError } = useWalletState()
   const balance = wallet?.deposit ?? 0
   const [boards, setBoards] = useState<PlantPackageBoard[]>([])
-  const [bundlesByPlant, setBundlesByPlant] = useState<
-    Record<number, GrowthBundleOffer[]>
-  >({})
-  const [boosters, setBoosters] = useState<Awaited<ReturnType<typeof loadBoosterOffers>>>([])
-  const [nextPlant, setNextPlant] = useState<PlantSpecies | null>(null)
+  const [boosters, setBoosters] = useState<
+    Awaited<ReturnType<typeof loadBoosterOffers>>
+  >([])
   const [ready, setReady] = useState(false)
   const [marketError, setMarketError] = useState<string | null>(null)
   const [activePlan, setActivePlan] = useState<PlantMarketPurchase | null>(null)
@@ -450,13 +305,44 @@ export default function PackagePage() {
   const [pendingPackage, setPendingPackage] = useState<WateringPackage | null>(
     null,
   )
+  const [investAmount, setInvestAmount] = useState(MIN_PACKAGE_PRICE)
+  const [investDraft, setInvestDraft] = useState(String(MIN_PACKAGE_PRICE))
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [investing, setInvesting] = useState(false)
+  const harvestToastFor = useRef<string | null>(null)
+
+  const investStep = 50
+  const investHardMax = Math.max(MIN_PACKAGE_PRICE, Math.floor(balance))
+  const investSliderMax = Math.max(
+    MIN_PACKAGE_PRICE,
+    Math.floor(investHardMax / investStep) * investStep,
+  )
+
+  function clampExactInvestAmount(value: number, max = investHardMax) {
+    const cappedMax = Math.max(MIN_PACKAGE_PRICE, max)
+    const rounded = Math.round(value * 100) / 100
+    return Math.min(cappedMax, Math.max(MIN_PACKAGE_PRICE, rounded))
+  }
+
+  function clampSliderInvestAmount(value: number, max = investSliderMax) {
+    const cappedMax = Math.max(MIN_PACKAGE_PRICE, max)
+    const stepped = Math.round(value / investStep) * investStep
+    return Math.min(cappedMax, Math.max(MIN_PACKAGE_PRICE, stepped))
+  }
+
+  function setInvestSelection(value: number, source: "exact" | "slider") {
+    const next =
+      source === "slider"
+        ? clampSliderInvestAmount(value)
+        : clampExactInvestAmount(value)
+    setInvestAmount(next)
+    setInvestDraft(String(next))
+  }
 
   const refresh = useCallback(async () => {
     try {
-      const [state, growthBundles, boosterOffers] = await Promise.all([
+      const [state, boosterOffers] = await Promise.all([
         loadUserPlantMarketState(),
-        loadGrowthBundles(),
         loadBoosterOffers(),
       ])
       const board = buildPlantPackageBoardsFromState({
@@ -468,28 +354,13 @@ export default function PackagePage() {
       })
       setBoosters(boosterOffers)
       setBoards(board.boards)
-      setNextPlant(board.nextPlant)
+      // Only spotlight still-growing plans. Claimable harvest lives on Plant,
+      // so this page can show Invest again once growth finishes.
       setActivePlan(state.activePurchase)
-      const nextBundles: Record<number, GrowthBundleOffer[]> = {}
-      for (const bundle of growthBundles) {
-        const price = priceForBundleFromPackages(
-          bundle.kind,
-          bundle.speciesId,
-          state.packages,
-        )
-        if (price <= 0) continue
-        nextBundles[bundle.speciesId] = [
-          ...(nextBundles[bundle.speciesId] ?? []),
-          { ...bundle, price },
-        ]
-      }
-      setBundlesByPlant(nextBundles)
-      setActiveSession(null)
+      setActiveSession(state.activeSession)
       setMarketError(null)
     } catch (error) {
       setBoards([])
-      setNextPlant(null)
-      setBundlesByPlant({})
       setActivePlan(null)
       setActiveSession(null)
       setMarketError(
@@ -509,6 +380,17 @@ export default function PackagePage() {
     }
   }, [refresh])
 
+  // Cache Components keeps this route mounted via Activity after
+  // router.replace("/user/plant"). Reset transient invest UI on hide so the
+  // active-plan card can show when the user navigates back.
+  useLayoutEffect(() => {
+    return () => {
+      setInvesting(false)
+      setConfirmOpen(false)
+      setPendingPackage(null)
+    }
+  }, [])
+
   useEffect(() => {
     if (!activePlan) return
 
@@ -520,7 +402,18 @@ export default function PackagePage() {
       const remainingMs = Math.max(0, startedAt + totalMs - Date.now())
       if (!Number.isFinite(startedAt) || remainingMs === 0) {
         finished = true
+        setActivePlan(null)
         setActiveSession(null)
+        if (harvestToastFor.current !== activePlan.id) {
+          harvestToastFor.current = activePlan.id
+          toast.success("Harvest ready", {
+            description: `${pesoFormatter.format(activePlan.claimAmount)} from "${activePlan.packageName}" is ready to claim.`,
+            action: {
+              label: "Claim",
+              onClick: () => router.push("/user/plant"),
+            },
+          })
+        }
         void refresh()
         return
       }
@@ -536,7 +429,9 @@ export default function PackagePage() {
       window.clearTimeout(initialTimer)
       window.clearInterval(id)
     }
-  }, [activePlan, refresh])
+  }, [activePlan, refresh, router])
+
+  const ranked = useMemo(() => rankPackageOffers(boards), [boards])
 
   function openConfirm(pkg: WateringPackage) {
     if (!canPerformActions) return
@@ -546,26 +441,63 @@ export default function PackagePage() {
       })
       return
     }
+    if (balance < MIN_PACKAGE_PRICE) {
+      toast.error("Not enough deposit balance", {
+        description: `Minimum investment is ${pesoFormatter.format(MIN_PACKAGE_PRICE)}. Balance ${pesoFormatter.format(balance)}.`,
+        action: {
+          label: "Deposit",
+          onClick: () => router.push("/user/wallet/deposit"),
+        },
+      })
+      return
+    }
+    const max = Math.max(MIN_PACKAGE_PRICE, Math.floor(balance))
+    const suggested = clampExactInvestAmount(
+      Number.isFinite(pkg.price) ? pkg.price : MIN_PACKAGE_PRICE,
+      max,
+    )
     setPendingPackage(pkg)
+    setInvestAmount(suggested)
+    setInvestDraft(String(suggested))
     setConfirmOpen(true)
   }
 
-  function onConfirmStart() {
-    if (!canPerformActions) return
+  async function onConfirmStart() {
+    if (!canPerformActions || investing) return
     if (!pendingPackage) return
-    const id = pendingPackage.id
-    setConfirmOpen(false)
-    setPendingPackage(null)
-    router.push(`/user/payment?packageId=${encodeURIComponent(id)}`)
-  }
-
-  function onBuyBundle(kind: BundleKind, speciesId: number) {
-    if (!canPerformActions) return
-    const params = new URLSearchParams({
-      bundleKind: kind,
-      speciesId: String(speciesId),
-    })
-    router.push(`/user/payment?${params.toString()}`)
+    const parsed = Number(investDraft)
+    const amount = Number.isFinite(parsed)
+      ? clampExactInvestAmount(parsed)
+      : investAmount
+    if (amount < MIN_PACKAGE_PRICE || amount > balance) {
+      toast.error("Invalid investment amount", {
+        description: `Choose an amount between ${pesoFormatter.format(MIN_PACKAGE_PRICE)} and ${pesoFormatter.format(balance)}.`,
+      })
+      return
+    }
+    setInvestSelection(amount, "exact")
+    const pkg = pendingPackage
+    const metrics = getPackageOfferMetrics(pkg, amount)
+    setInvesting(true)
+    try {
+      await purchasePackage(pkg.id, amount)
+      setConfirmOpen(false)
+      setPendingPackage(null)
+      // Keep `investing` true through navigation so the active-plan card does
+      // not flash here. Activity hide cleanup clears it for the return visit.
+      // Sync plant context before replace so Plant paints the new session.
+      await refreshPlant({ sync: true })
+      toast.success("Plan started", {
+        description: `${pesoFormatter.format(metrics.price)} will become ${pesoFormatter.format(metrics.harvest)} in ${formatDuration(pkg.durationMinutes)}`,
+      })
+      router.replace("/user/plant")
+    } catch (error) {
+      setInvesting(false)
+      toast.error("Could not start plan", {
+        description:
+          error instanceof Error ? error.message : "Please try again.",
+      })
+    }
   }
 
   function onBoost(boosterId: string, speciesId: number) {
@@ -577,20 +509,22 @@ export default function PackagePage() {
     })
   }
 
-  const locked =
-    activePlan !== null ||
-    walletLoading ||
-    Boolean(walletError) ||
-    Boolean(marketError)
-  const investmentRunning = activePlan !== null || activeSession !== null
+  const investmentRunning =
+    investing || activePlan !== null || activeSession !== null
   const currentBoard = boards.find((board) => board.isCurrent)
-  const currentSpecies = currentBoard?.species ?? boards[0]?.species
-  const activePlanBoards = nextPlant
-    ? boards.filter((board) => board.species.id !== nextPlant.id)
-    : boards
-  const showLockedNextPlant =
-    nextPlant !== null &&
-    !boards.some((board) => board.species.id === nextPlant.id)
+  const activeBoard =
+    boards.find((board) => board.species.name === activePlan?.packageName) ??
+    null
+  const activeSpecies =
+    activeBoard?.species ?? currentBoard?.species ?? boards[0]?.species
+  const pendingMetrics = pendingPackage
+    ? getPackageOfferMetrics(pendingPackage, investAmount)
+    : null
+  const showActivePlan = Boolean(activePlan && activeSpecies && !investing)
+  const listedBoards =
+    showActivePlan && activeBoard
+      ? ranked.items.filter((board) => board.species.id !== activeBoard.species.id)
+      : ranked.items
 
   return (
     <UserPageFrame
@@ -599,16 +533,6 @@ export default function PackagePage() {
           hideAvatar
           flush
           showBottomRule
-          trailing={
-            <div className="text-center">
-              <p className="text-xs font-medium tracking-[0.14em] text-emerald-400/80 uppercase">
-                Balance
-              </p>
-              <p className="mt-1 font-mono text-4xl font-bold tracking-tight text-emerald-400 tabular-nums">
-                {ready ? pesoFormatter.format(balance) : "—"}
-              </p>
-            </div>
-          }
         />
       }
     >
@@ -618,144 +542,230 @@ export default function PackagePage() {
         <p className="text-sm text-rose-300" role="alert">
           Plant plans could not be loaded: {marketError}
         </p>
-      ) : locked && activePlan && currentSpecies ? (
-        <div className="space-y-5">
-          <ActivePlanCard
-            plan={activePlan}
-            session={activeSession}
-            species={currentSpecies}
-            boosters={boosters.filter(offer => offer.speciesId === null || offer.speciesId === currentSpecies.id)}
-            onBoost={onBoost}
-            onViewPlant={() => router.push("/user/plant")}
-          />
-          <ul>
-            {activePlanBoards.map((board, index) => (
-              <Fragment key={board.species.id}>
-                <li
-                  className="login-enter"
-                  style={{ animationDelay: `${index * 40}ms` }}
-                >
-                  <PlantPackageCard
-                    board={board}
-                    canStart={false}
-                    canPerformActions={canPerformActions}
-                    investmentRunning={investmentRunning}
-                    imageLoading={index < 3 ? "eager" : "lazy"}
-                    bundles={bundlesByPlant[board.species.id] ?? []}
-                    allowNextPlantBundle={
-                      board.species.id === nextPlant?.id &&
-                      (currentBoard?.progress ?? 0) >= 100
-                    }
-                    onStart={openConfirm}
-                    onBuyBundle={onBuyBundle}
-                  />
-                </li>
-                {board.isCurrent && showLockedNextPlant && nextPlant ? (
-                  <li>
-                    <LockedPlantCard species={nextPlant} />
-                  </li>
-                ) : null}
-              </Fragment>
-            ))}
-          </ul>
-        </div>
       ) : (
         <div className="space-y-5">
+          {showActivePlan && activePlan && activeSpecies ? (
+            <ActivePlanCard
+              plan={activePlan}
+              session={activeSession}
+              species={activeSpecies}
+              boosters={boosters.filter(
+                (offer) =>
+                  offer.speciesId === null ||
+                  offer.speciesId === activeSpecies.id,
+              )}
+              onBoost={onBoost}
+              onViewPlant={() => router.push("/user/plant")}
+            />
+          ) : null}
+
           {boards.length === 0 ? (
             <div className="rounded-2xl bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
               <p className="text-sm font-medium text-slate-200">
-                No plants are available yet
+                No plants are available
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                The plant catalog is empty. Ask an administrator to configure
-                the starter plants.
+                There are no live plant packages right now. Check back later.
               </p>
             </div>
-          ) : (
-            <ul>
-              {boards.map((board, index) => (
-                <Fragment key={board.species.id}>
-                  <li
-                    className="login-enter"
-                    style={{ animationDelay: `${index * 40}ms` }}
-                  >
+          ) : listedBoards.length === 0 ? null : (
+            <ul className="space-y-3">
+              {listedBoards.map((board, index) => {
+                return (
+                  <li key={board.species.id}>
                     <PlantPackageCard
                       board={board}
-                      canStart={canPerformActions && !board.finished}
-                      canPerformActions={canPerformActions}
-                      investmentRunning={investmentRunning}
-                      imageLoading={index < 3 ? "eager" : "lazy"}
-                      bundles={bundlesByPlant[board.species.id] ?? []}
-                      allowNextPlantBundle={
-                        board.species.id === nextPlant?.id &&
-                        (currentBoard?.progress ?? 0) >= 100
+                      canStart={
+                        canPerformActions &&
+                        !investmentRunning &&
+                        !walletLoading &&
+                        !walletError
                       }
+                      investmentRunning={investmentRunning}
+                      balance={balance}
+                      imageLoading={index < 3 ? "eager" : "lazy"}
                       onStart={openConfirm}
-                      onBuyBundle={onBuyBundle}
                     />
                   </li>
-                  {board.isCurrent && showLockedNextPlant && nextPlant ? (
-                    <li>
-                      <LockedPlantCard species={nextPlant} />
-                    </li>
-                  ) : null}
-                </Fragment>
-              ))}
+                )
+              })}
             </ul>
           )}
         </div>
       )}
 
-      <AlertDialog
+      <Drawer
         open={confirmOpen}
         onOpenChange={(open) => {
           setConfirmOpen(open)
           if (!open) setPendingPackage(null)
         }}
       >
-        <AlertDialogContent className="border-0 bg-slate-900 text-slate-100 ring-1 ring-slate-700/80">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="text-slate-50">
+        <DrawerContent
+          phoneFrame
+          className="min-h-[62vh] border-slate-700/80 bg-slate-950 text-slate-100 data-[vaul-drawer-direction=bottom]:max-h-[92vh]"
+        >
+          <DrawerHeader className="gap-1.5 px-5 pb-3 pt-2 text-left">
+            <DrawerTitle className="text-xl font-semibold tracking-tight text-slate-50">
               Start plan?
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-slate-400">
-              {pendingPackage ? (
-                <>
-                  Invest{" "}
-                  <span className="font-mono text-lime-300">
-                    {pesoFormatter.format(pendingPackage.price)}
-                  </span>{" "}
-                  in{" "}
-                  <span className="font-medium text-slate-200">
-                    {pendingPackage.name}
-                  </span>
-                  . Grows for {formatDuration(pendingPackage.durationMinutes)} ·
-                  +{growthPercentFromPackage(pendingPackage)} exp · harvest{" "}
-                  {pesoFormatter.format(claimAmountFromPackage(pendingPackage))}{" "}
-                  ({formatEarningsPercent(pendingPackage.earningsPercent)}).
-                </>
-              ) : (
-                "Continue to payment for this plan."
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="border-slate-800 bg-slate-950/50">
-            <AlertDialogCancel className="border-slate-700 bg-transparent text-slate-300 hover:bg-slate-800 hover:text-slate-100">
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={!pendingPackage || !canPerformActions}
-              className="bg-lime-400 text-slate-950 hover:bg-lime-300"
-              onClick={(event) => {
-                event.preventDefault()
-                onConfirmStart()
-              }}
-            >
-              Continue to payment
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+            </DrawerTitle>
+            <DrawerDescription className="text-sm text-slate-400">
+              {pendingPackage
+                ? `Choose how much to invest in ${pendingPackage.name}`
+                : "Choose your investment amount, then continue to payment."}
+            </DrawerDescription>
+          </DrawerHeader>
+
+          <div className="flex min-h-0 flex-1 flex-col gap-5 px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            {pendingPackage && pendingMetrics ? (
+              <>
+                <div className="space-y-3 rounded-2xl bg-slate-900/80 px-4 py-4 ring-1 ring-slate-700/60">
+                  <div className="mx-auto w-full max-w-[11rem]">
+                    <label
+                      htmlFor="invest-amount"
+                      className="block text-center text-[11px] font-medium tracking-[0.14em] text-slate-500 uppercase"
+                    >
+                      Investment
+                    </label>
+                    <div className="mt-1.5 flex items-center justify-center gap-1.5">
+                      <span className="text-xs font-medium text-slate-500">
+                        ₱
+                      </span>
+                      <Input
+                        id="invest-amount"
+                        inputMode="decimal"
+                        type="number"
+                        min={MIN_PACKAGE_PRICE}
+                        max={investHardMax}
+                        step="0.01"
+                        value={investDraft}
+                        onChange={(event) => {
+                          const raw = event.target.value
+                          setInvestDraft(raw)
+                          const parsed = Number(raw)
+                          if (
+                            raw.trim() !== "" &&
+                            Number.isFinite(parsed) &&
+                            parsed >= MIN_PACKAGE_PRICE &&
+                            parsed <= investHardMax
+                          ) {
+                            setInvestAmount(
+                              Math.round(parsed * 100) / 100,
+                            )
+                          }
+                        }}
+                        onBlur={() => {
+                          const parsed = Number(investDraft)
+                          if (!Number.isFinite(parsed)) {
+                            setInvestDraft(String(investAmount))
+                            return
+                          }
+                          setInvestSelection(parsed, "exact")
+                        }}
+                        className="h-9 border-slate-700 bg-slate-950/70 text-center text-sm font-semibold tabular-nums text-slate-50 placeholder:text-slate-600 [appearance:textfield] focus-visible:border-slate-700 focus-visible:ring-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      />
+                    </div>
+                  </div>
+                  <Slider
+                    min={MIN_PACKAGE_PRICE}
+                    max={investSliderMax}
+                    step={investStep}
+                    value={[
+                      Math.min(
+                        clampSliderInvestAmount(investAmount),
+                        investSliderMax,
+                      ),
+                    ]}
+                    onValueChange={(values) => {
+                      const next = values[0]
+                      if (typeof next === "number") {
+                        setInvestSelection(next, "slider")
+                      }
+                    }}
+                    disabled={investSliderMax <= MIN_PACKAGE_PRICE}
+                    className="py-3 **:data-[slot=slider-track]:h-2.5 **:data-[slot=slider-thumb]:size-5"
+                    aria-label="Investment amount slider"
+                  />
+                  {Number.isFinite(Number(investDraft)) &&
+                  Number(investDraft) > 0 &&
+                  Number(investDraft) < MIN_PACKAGE_PRICE ? (
+                    <p
+                      className="text-xs text-amber-300"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      Enter at least{" "}
+                      {pesoFormatter.format(MIN_PACKAGE_PRICE)}.
+                    </p>
+                  ) : null}
+                  {Number.isFinite(Number(investDraft)) &&
+                  Number(investDraft) > investHardMax ? (
+                    <p
+                      className="text-xs text-amber-300"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      Max available is{" "}
+                      {pesoFormatter.format(investHardMax)}.
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="flex min-h-0 flex-1 flex-col justify-center gap-4 rounded-2xl bg-slate-900/80 px-4 py-6 ring-1 ring-slate-700/60">
+                  <p className="text-center text-[1.05rem] leading-snug text-slate-200">
+                    earn{" "}
+                    <span className="font-semibold tabular-nums text-lime-300">
+                      {pesoFormatter.format(pendingMetrics.profit)}
+                    </span>{" "}
+                    in{" "}
+                    <span className="font-semibold tabular-nums text-cyan-300">
+                      {formatDuration(pendingMetrics.durationMinutes)}
+                    </span>
+                  </p>
+                  <p className="text-center text-xs text-slate-500">
+                    Balance after payment{" "}
+                    <span className="tabular-nums text-slate-300">
+                      {pesoFormatter.format(balance - pendingMetrics.price)}
+                    </span>
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="flex-1" />
+            )}
+
+            <div className="grid shrink-0 grid-cols-2 gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={investing}
+                className="h-12 border-slate-700 bg-transparent text-base text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                onClick={() => {
+                  setConfirmOpen(false)
+                  setPendingPackage(null)
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  !pendingPackage ||
+                  !canPerformActions ||
+                  investing ||
+                  !Number.isFinite(Number(investDraft)) ||
+                  Number(investDraft) < MIN_PACKAGE_PRICE ||
+                  Number(investDraft) > investHardMax
+                }
+                className="h-12 bg-lime-400 text-base text-slate-950 hover:bg-lime-300"
+                onClick={() => void onConfirmStart()}
+              >
+                {investing ? "Starting…" : "Invest"}
+              </Button>
+            </div>
+          </div>
+        </DrawerContent>
+      </Drawer>
     </UserPageFrame>
   )
 }

@@ -1,4 +1,3 @@
-import { ACHIEVEMENT_BADGES, type AchievementBadgeId } from "@/lib/mock/achievements"
 import { bubbleSizeFromAmount, bubbleSlotForId, type ClaimBubble } from "@/lib/mock/plant"
 import type { PlantSpecies } from "@/lib/mock/plant-species"
 import type { PlantMarketPurchase } from "@/lib/supabase/data"
@@ -10,13 +9,12 @@ export type MemberPlantSnapshot = {
   serverTime: string
   completedGrowth: Record<string, number>
   purchases: (PlantMarketPurchase & { plantLevel: number; status: "growing" | "harvestable" })[]
-  badges: { id: AchievementBadgeId; equipped: boolean }[]
 }
 
 export function getMemberPlantView(snapshot: MemberPlantSnapshot, species: PlantSpecies[], now: number) {
   const level = Math.max(1, snapshot.level)
   const currentSpecies = species.find(plant => String(plant.id) === snapshot.currentSpeciesId)
-    ?? species.find(plant => plant.unlockLevel <= level)
+    ?? species[0]
   const matureGrowth = { ...snapshot.completedGrowth }
   let progress = matureGrowth[level] ?? 0
   const activeSessions: { purchase: PlantMarketPurchase; remainingMs: number; progress: number }[] = []
@@ -43,16 +41,10 @@ export function getMemberPlantView(snapshot: MemberPlantSnapshot, species: Plant
     }
   }
 
-  const completedCycles = Object.values(matureGrowth).filter(value => Math.round(value * 100) >= 10000).length
-  const equippedId = snapshot.badges.find(badge => badge.equipped)?.id ?? null
-  const rows = ACHIEVEMENT_BADGES.map(badge => {
-    const claimed = snapshot.badges.some(row => row.id === badge.id)
-    const unlocked = completedCycles >= badge.requiredLevel
-    return { ...badge, claimed, unlocked, equipped: equippedId === badge.id, claimable: unlocked && !claimed }
-  })
   return {
     species, currentSpecies, level: snapshot.level, progress: Math.min(100, progress),
-    completedCycles, memberName: snapshot.memberName, activeSessions, bubbles, equippedId, rows,
-    claimableCount: rows.filter(row => row.claimable).length,
+    memberName: snapshot.memberName, activeSessions, bubbles,
+    harvestClaimableCount: bubbles.length,
+    harvestClaimableAmount: bubbles.reduce((sum, bubble) => sum + bubble.amount, 0),
   }
 }

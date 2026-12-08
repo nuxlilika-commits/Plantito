@@ -10,8 +10,6 @@ import {
   ClipboardList,
   LayoutDashboard,
   Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
   Settings2,
   Users,
   Wallet,
@@ -24,7 +22,6 @@ import { PlantitoBrand } from "@/components/admin/plantito-brand"
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarHeader,
@@ -63,7 +60,7 @@ function formatPendingCount(count: number) {
 
 export function AdminSidebar() {
   const pathname = usePathname()
-  const { isMobile, setOpenMobile, state, toggleSidebar } = useSidebar()
+  const { isMobile, setOpenMobile, state } = useSidebar()
   const { pendingDepositCount, pendingWithdrawalCount } = useAdminQueue()
   const collapsed = state === "collapsed" && !isMobile
 
@@ -194,39 +191,6 @@ export function AdminSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-
-      <SidebarFooter
-        className={
-          collapsed
-            ? "mt-auto flex items-center justify-center px-0 pb-4"
-            : "mt-auto px-3 pb-4"
-        }
-      >
-        {!isMobile && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-expanded={!collapsed}
-            onClick={toggleSidebar}
-            className={
-              collapsed
-                ? "size-9 rounded-lg text-slate-400 hover:bg-slate-900 hover:text-cyan-200"
-                : "h-10 w-full justify-start gap-3 rounded-lg px-3 text-slate-400 hover:bg-slate-900 hover:text-cyan-200"
-            }
-          >
-            {collapsed ? (
-              <PanelLeftOpen aria-hidden="true" className="size-4" />
-            ) : (
-              <>
-                <PanelLeftClose aria-hidden="true" className="size-4" />
-                <span className="text-sm font-medium">Collapse</span>
-              </>
-            )}
-          </Button>
-        )}
-      </SidebarFooter>
 
       <SidebarRail className="hover:after:bg-cyan-400/40" />
     </Sidebar>

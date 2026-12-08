@@ -1,5 +1,4 @@
 import type { ComponentType } from "react"
-import { createElement } from "react"
 
 import type { PlantSkin } from "@/lib/mock/plant-species"
 
@@ -51,20 +50,4 @@ export const PLANT_SPECIES_VISUALS: Record<
   Snake,
   Lily,
   Palm,
-}
-
-/** Resolve SVG visual by preset skin (falls back to Sprout). */
-export function getPlantSpeciesVisual(skin: PlantSkin | string) {
-  if (skin in PLANT_SPECIES_VISUALS) {
-    return PLANT_SPECIES_VISUALS[skin as PlantSkin]
-  }
-  return Sprout
-}
-
-export function PlantSpeciesVisual({
-  skin,
-  progress,
-  stage,
-}: PlantSpeciesVisualProps & { skin: PlantSkin | string }) {
-  return createElement(getPlantSpeciesVisual(skin), { progress, stage })
 }

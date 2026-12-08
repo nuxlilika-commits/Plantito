@@ -1,23 +1,30 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { format, isValid, parseISO } from "date-fns"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { format, parseISO } from "date-fns"
 import {
-  Check,
+  Ban,
   ChevronLeft,
   ChevronRight,
-  Eye,
-  ListFilter,
   PieChart as PieChartIcon,
   Search,
+  ShieldCheck,
 } from "lucide-react"
 import { MembersChart } from "./members-chart"
 import { toast } from "sonner"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { AdminPageBanner } from "@/components/admin/admin-page-banner"
+import { MemberActivityHeatmaps } from "@/components/admin/member-activity-heatmap"
 import { StatCard } from "@/components/admin/stat-card"
 import { Separator } from "@/components/ui/separator"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   Drawer,
   DrawerContent,
@@ -26,15 +33,6 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
 import {
   Table,
   TableBody,
@@ -50,20 +48,93 @@ import {
 } from "@/lib/mock/members"
 import {
   APP_DATA_UPDATED_EVENT,
+  emptyMemberDailyActivity,
+  loadAdminMemberDailyActivity,
+  loadAdminMemberReferralSummary,
   loadAdminMembers,
   setMemberStatus,
+  type AdminMemberReferralLevel,
+  type MemberDailyActivity,
 } from "@/lib/supabase/data"
 
-type StatusFilter = "all" | MemberStatus
+type StatusFilter = MemberStatus
 
-const PAGE_SIZE = 5
+/** Matches measured desktop member row height (avatar + two text lines). */
+const ROW_HEIGHT_PX = 69
+const MIN_PAGE_SIZE = 5
 
-const statusFilters: { value: StatusFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "active", label: "Active" },
-  { value: "inactive", label: "Inactive" },
-  { value: "suspended", label: "Suspended" },
-]
+
+type MemberDetailCacheEntry = {
+  activity: MemberDailyActivity
+  referralLevels: AdminMemberReferralLevel[]
+  activityError: string | null
+  referralError: string | null
+  ready: boolean
+}
+
+const memberDetailCache = new Map<string, MemberDetailCacheEntry>()
+const memberDetailInflight = new Map<string, Promise<MemberDetailCacheEntry>>()
+
+function emptyReferralLevels(): AdminMemberReferralLevel[] {
+  return Array.from({ length: 10 }, (_, index) => {
+    const level = index + 1
+    return {
+      level,
+      rate: level === 1 ? 10 : 1,
+      claimableAmount: 0,
+      claimedAmount: 0,
+    }
+  })
+}
+
+function getCachedMemberDetail(memberId: string): MemberDetailCacheEntry | null {
+  return memberDetailCache.get(memberId) ?? null
+}
+
+function prefetchMemberDetail(memberId: string): Promise<MemberDetailCacheEntry> {
+  const cached = memberDetailCache.get(memberId)
+  if (cached?.ready) return Promise.resolve(cached)
+
+  const pending = memberDetailInflight.get(memberId)
+  if (pending) return pending
+
+  const request = Promise.allSettled([
+    loadAdminMemberDailyActivity(memberId),
+    loadAdminMemberReferralSummary(memberId),
+  ]).then(([activityResult, referralResult]) => {
+    const entry: MemberDetailCacheEntry = {
+      activity:
+        activityResult.status === "fulfilled"
+          ? activityResult.value
+          : emptyMemberDailyActivity(),
+      activityError:
+        activityResult.status === "rejected"
+          ? activityResult.reason instanceof Error
+            ? activityResult.reason.message
+            : "Unable to load member activity."
+          : null,
+      referralLevels:
+        referralResult.status === "fulfilled"
+          ? referralResult.value.commissionLevels
+          : emptyReferralLevels(),
+      referralError:
+        referralResult.status === "rejected"
+          ? referralResult.reason instanceof Error
+            ? referralResult.reason.message
+            : "Unable to load referral levels."
+          : null,
+      ready: true,
+    }
+    memberDetailCache.set(memberId, entry)
+    return entry
+  })
+
+  memberDetailInflight.set(memberId, request)
+  void request.finally(() => {
+    memberDetailInflight.delete(memberId)
+  })
+  return request
+}
 
 const pesoFormatter = new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -94,37 +165,19 @@ const statusMeta: Record<
   {
     label: string
     boxClass: string
-    radioClass: string
-    selectedClass: string
-    hint: string
   }
 > = {
   inactive: {
     label: "Inactive",
     boxClass: "bg-amber-400",
-    radioClass:
-      "border-amber-400/70 focus-visible:border-amber-400 focus-visible:ring-amber-400/30 data-checked:border-amber-400 data-checked:bg-amber-400 dark:data-checked:bg-amber-400",
-    selectedClass:
-      "bg-amber-400/15 text-amber-100 ring-1 ring-amber-400/40",
-    hint: "Automatic — no package purchase yet",
   },
   active: {
     label: "Active",
     boxClass: "bg-lime-400",
-    radioClass:
-      "border-lime-400/70 focus-visible:border-lime-400 focus-visible:ring-lime-400/30 data-checked:border-lime-400 data-checked:bg-lime-400 dark:data-checked:bg-lime-400",
-    selectedClass:
-      "bg-lime-400/15 text-lime-100 ring-1 ring-lime-400/40",
-    hint: "Automatic — set when a package is purchased",
   },
   suspended: {
     label: "Suspended",
     boxClass: "bg-rose-500",
-    radioClass:
-      "border-rose-400/70 focus-visible:border-rose-400 focus-visible:ring-rose-400/30 data-checked:border-rose-400 data-checked:bg-rose-500 dark:data-checked:bg-rose-500",
-    selectedClass:
-      "bg-rose-400/15 text-rose-100 ring-1 ring-rose-400/40",
-    hint: "Admin action — blocked from deposits and purchases",
   },
 }
 
@@ -141,6 +194,57 @@ function StatusBadge({ status }: { status: MemberStatus }) {
   )
 }
 
+function MemberReferralLevelsTable({
+  levels,
+  error,
+}: {
+  levels: AdminMemberReferralLevel[]
+  error: string | null
+}) {
+  return (
+    <div className="space-y-2">
+      {error ? (
+        <p className="text-xs text-rose-300" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="overflow-hidden rounded-lg ring-1 ring-slate-800/80">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-900/80 text-left text-xs text-slate-500">
+            <tr>
+              <th className="px-3 py-2 font-medium">Level</th>
+              <th className="px-3 py-2 font-medium">Rate</th>
+              <th className="px-3 py-2 text-right font-medium">Amount</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800/80">
+            {levels.map((level) => {
+              const amount = level.claimableAmount + level.claimedAmount
+              return (
+                <tr key={level.level} className="bg-slate-950/40">
+                  <td className="px-3 py-2 text-slate-200">
+                    {level.level === 1 ? "Direct" : level.level}
+                  </td>
+                  <td className="px-3 py-2 text-slate-300 tabular-nums">
+                    {level.rate}%
+                  </td>
+                  <td
+                    className={`px-3 py-2 text-right tabular-nums ${
+                      amount > 0 ? "text-slate-100" : "text-slate-600"
+                    }`}
+                  >
+                    {formatPeso(amount)}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 function MemberDetail({
   member,
   onSuspendToggle,
@@ -153,220 +257,216 @@ function MemberDetail({
   compact?: boolean
 }) {
   const isSuspended = member.status === "suspended"
-  const autoStatus = automaticMemberStatus(member.packagesBought)
-  const lastActiveAt = parseISO(member.lastActiveAt)
+  const cached = getCachedMemberDetail(member.id)
+  const [activity, setActivity] = useState<MemberDailyActivity>(
+    () => cached?.activity ?? emptyMemberDailyActivity(),
+  )
+  const [activityLoading, setActivityLoading] = useState(() => !cached?.ready)
+  const [activityError, setActivityError] = useState<string | null>(
+    () => cached?.activityError ?? null,
+  )
+  const [referralLevels, setReferralLevels] = useState<
+    AdminMemberReferralLevel[]
+  >(() => cached?.referralLevels ?? emptyReferralLevels())
+  const [referralError, setReferralError] = useState<string | null>(
+    () => cached?.referralError ?? null,
+  )
 
-  return (
-    <div className={compact ? "flex flex-col" : "flex h-full flex-col"}>
-      <div
-        className={
-          compact
-            ? "border-b border-slate-800/80 px-4 py-3"
-            : "border-b border-slate-800/80 px-5 py-5"
-        }
-      >
-        <div className="flex items-center gap-3">
-          <Avatar
-            size={compact ? "default" : "lg"}
-            className="bg-slate-900 ring-1 ring-slate-700/80"
-          >
-            <AvatarFallback className="bg-slate-900 text-sm font-medium text-cyan-300">
-              {initials(member.name)}
-            </AvatarFallback>
-          </Avatar>
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <h2
-                className={
-                  compact
-                    ? "truncate text-base font-semibold text-slate-50"
-                    : "truncate text-lg font-semibold text-slate-50"
-                }
-              >
-                {member.name}
-              </h2>
-              <StatusBadge status={member.status} />
-            </div>
-            <p className="truncate font-mono text-sm text-slate-400">
-              @{member.username}
-            </p>
-          </div>
-        </div>
-      </div>
+  useEffect(() => {
+    let cancelled = false
+    const existing = getCachedMemberDetail(member.id)
+    if (existing?.ready) {
+      setActivity(existing.activity)
+      setActivityError(existing.activityError)
+      setReferralLevels(existing.referralLevels)
+      setReferralError(existing.referralError)
+      setActivityLoading(false)
+      return
+    }
 
-      <div
-        className={
-          compact
-            ? "space-y-3 px-4 py-3"
-            : "flex-1 space-y-6 overflow-y-auto px-5 py-5"
-        }
+    setActivity(emptyMemberDailyActivity())
+    setReferralLevels(emptyReferralLevels())
+    setActivityError(null)
+    setReferralError(null)
+    setActivityLoading(true)
+    void prefetchMemberDetail(member.id).then((entry) => {
+      if (cancelled) return
+      setActivity(entry.activity)
+      setActivityError(entry.activityError)
+      setReferralLevels(entry.referralLevels)
+      setReferralError(entry.referralError)
+      setActivityLoading(false)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [member.id])
+
+  const profileHeader = (
+    <div className="flex items-start gap-3">
+      <Avatar
+        size={compact ? "default" : "lg"}
+        className="bg-slate-900 ring-1 ring-slate-700/80"
       >
-        <div className={compact ? "space-y-2" : "space-y-3"}>
-          <p className="text-xs font-medium tracking-wide text-slate-400 uppercase">
-            Account status
-          </p>
-          <div className="rounded-lg bg-slate-900/70 px-3 py-3 ring-1 ring-slate-800/80">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <StatusBadge status={member.status} />
-              {!isSuspended && (
-                <span className="text-[0.65rem] font-medium tracking-wide text-slate-500 uppercase">
-                  Automatic
-                </span>
-              )}
-            </div>
-            <p className="mt-1.5 text-xs text-slate-400">
-              {isSuspended
-                ? `Suspended by admin. Lifting restores ${statusMeta[autoStatus].label.toLowerCase()} (${autoStatus === "active" ? "has package purchase" : "no purchase yet"}).`
-                : statusMeta[member.status].hint}
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
+        <AvatarFallback className="bg-slate-900 text-sm font-medium text-cyan-300">
+          {initials(member.name)}
+        </AvatarFallback>
+      </Avatar>
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h2
             className={
-              isSuspended
-                ? "h-9 w-full border-lime-400/40 bg-lime-400/10 text-lime-200 hover:bg-lime-400/20 hover:text-lime-100"
-                : "h-9 w-full border-rose-400/40 bg-rose-400/10 text-rose-200 hover:bg-rose-400/20 hover:text-rose-100"
+              compact
+                ? "truncate text-base font-semibold text-slate-50"
+                : "truncate text-lg font-semibold text-slate-50"
             }
-            onClick={() => onSuspendToggle(member.id)}
           >
-            {isSuspended ? "Lift suspension" : "Suspend member"}
-          </Button>
+            {member.name}
+          </h2>
+          <StatusBadge status={member.status} />
         </div>
+        <p className="truncate text-sm text-slate-400">
+          @{member.username}
+        </p>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        aria-label={isSuspended ? "Lift suspension" : "Suspend member"}
+        className={
+          isSuspended
+            ? "h-9 shrink-0 gap-1.5 border-lime-400/45 bg-lime-400/10 px-3 font-medium text-lime-100 shadow-[0_0_18px_-10px_rgba(163,230,53,0.7)] hover:border-lime-300/60 hover:bg-lime-400/20 hover:text-lime-50"
+            : "h-9 shrink-0 gap-1.5 border-rose-400/45 bg-rose-500/10 px-3 font-medium text-rose-100 shadow-[0_0_18px_-10px_rgba(251,113,133,0.7)] hover:border-rose-300/60 hover:bg-rose-500/20 hover:text-rose-50"
+        }
+        onClick={() => onSuspendToggle(member.id)}
+      >
+        {isSuspended ? (
+          <ShieldCheck aria-hidden="true" className="size-3.5" />
+        ) : (
+          <Ban aria-hidden="true" className="size-3.5" />
+        )}
+        {isSuspended ? "Unsuspend" : "Suspend"}
+      </Button>
+    </div>
+  )
 
-        <div
+  const balanceCards = (
+    <div className="grid grid-cols-2 gap-3">
+      <div
+        className={
+          compact
+            ? "rounded-lg bg-slate-900/70 px-2.5 py-2 ring-1 ring-slate-800/80"
+            : "rounded-lg bg-slate-900/70 px-3 py-3 ring-1 ring-slate-800/80"
+        }
+      >
+        <p className="text-[0.65rem] text-slate-500 sm:text-xs">Credits</p>
+        <p
           className={
-            compact ? "grid grid-cols-3 gap-2" : "grid grid-cols-2 gap-3"
+            compact
+              ? "mt-0.5 truncate text-sm text-slate-50 tabular-nums"
+              : "mt-1 text-base text-slate-50 tabular-nums"
           }
         >
-          <div
-            className={
-              compact
-                ? "rounded-lg bg-slate-900/70 px-2.5 py-2 ring-1 ring-slate-800/80"
-                : "rounded-lg bg-slate-900/70 px-3 py-3 ring-1 ring-slate-800/80"
-            }
-          >
-            <p className="text-[0.65rem] text-slate-500 sm:text-xs">Balance</p>
-            <p
-              className={
-                compact
-                  ? "mt-0.5 truncate font-mono text-sm text-slate-50 tabular-nums"
-                  : "mt-1 font-mono text-base text-slate-50 tabular-nums"
-              }
-            >
-              {formatPeso(member.balance)}
-            </p>
-          </div>
-          <div
-            className={
-              compact
-                ? "rounded-lg bg-slate-900/70 px-2.5 py-2 ring-1 ring-slate-800/80"
-                : "rounded-lg bg-slate-900/70 px-3 py-3 ring-1 ring-slate-800/80"
-            }
-          >
-            <p className="text-[0.65rem] text-slate-500 sm:text-xs">Deposits</p>
-            <p
-              className={
-                compact
-                  ? "mt-0.5 truncate font-mono text-sm text-slate-50 tabular-nums"
-                  : "mt-1 font-mono text-base text-slate-50 tabular-nums"
-              }
-            >
-              {formatPeso(member.totalDeposits)}
-            </p>
-          </div>
-          <div
-            className={
-              compact
-                ? "rounded-lg bg-slate-900/70 px-2.5 py-2 ring-1 ring-slate-800/80"
-                : "rounded-lg bg-slate-900/70 px-3 py-3 ring-1 ring-slate-800/80"
-            }
-          >
-            <p className="text-[0.65rem] text-slate-500 sm:text-xs">Packages</p>
-            <p
-              className={
-                compact
-                  ? "mt-0.5 font-mono text-sm text-slate-50 tabular-nums"
-                  : "mt-1 font-mono text-base text-slate-50 tabular-nums"
-              }
-            >
-              {formatCount(member.packagesBought)}
-            </p>
-          </div>
-          {!compact && (
-            <div className="rounded-lg bg-slate-900/70 px-3 py-3 ring-1 ring-slate-800/80">
-              <p className="text-xs text-slate-500">Member ID</p>
-              <p className="mt-1 truncate font-mono text-sm text-slate-200">
-                {member.id}
-              </p>
-            </div>
-          )}
-        </div>
-
-        <dl className={compact ? "space-y-1.5 text-sm" : "space-y-3 text-sm"}>
-          {compact && (
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500">Member ID</dt>
-              <dd className="truncate font-mono text-right text-slate-200">
-                {member.id}
-              </dd>
-            </div>
-          )}
-          <div className="flex justify-between gap-4">
-            <dt className="text-slate-500">Email</dt>
-            <dd className="truncate text-right text-slate-200">{member.email}</dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-slate-500">Phone</dt>
-            <dd className="font-mono text-right text-slate-200 tabular-nums">
-              {member.phone}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-slate-500">Joined</dt>
-            <dd className="text-right text-slate-200">
-              {format(parseISO(member.joinedAt), "MMM d, yyyy")}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-slate-500">Last active</dt>
-            <dd className="text-right text-slate-200">
-              {isValid(lastActiveAt) ? format(lastActiveAt, "MMM d, yyyy") : "—"}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-slate-500">Referrer</dt>
-            <dd className="text-right text-slate-200">
-              {member.referrer ? `@${member.referrer}` : "—"}
-            </dd>
-          </div>
-          {!compact && (
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500">Verification</dt>
-              <dd className="max-w-[14rem] text-right text-slate-300">
-                {statusMeta[member.status].hint}
-              </dd>
-            </div>
-          )}
-        </dl>
+          {formatPeso(member.depositBalance)}
+        </p>
       </div>
-
       <div
         className={
           compact
-            ? "border-t border-slate-800/80 px-4 py-3"
-            : "border-t border-slate-800/80 px-5 py-4"
+            ? "rounded-lg bg-slate-900/70 px-2.5 py-2 ring-1 ring-slate-800/80"
+            : "rounded-lg bg-slate-900/70 px-3 py-3 ring-1 ring-slate-800/80"
         }
       >
-        <Button
-          type="button"
-          variant="outline"
-          className="h-9 w-full border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
-          onClick={onClose}
+        <p className="text-[0.65rem] text-slate-500 sm:text-xs">Earnings</p>
+        <p
+          className={
+            compact
+              ? "mt-0.5 truncate text-sm text-slate-50 tabular-nums"
+              : "mt-1 text-base text-slate-50 tabular-nums"
+          }
         >
-          Close
-        </Button>
+          {formatPeso(member.earningsBalance)}
+        </p>
       </div>
+    </div>
+  )
+
+  const referralTable = (
+    <div className="space-y-2">
+      <p className="text-xs font-medium tracking-wide text-slate-400 uppercase">
+        Referral levels
+      </p>
+      <MemberReferralLevelsTable
+        levels={referralLevels}
+        error={referralError}
+      />
+    </div>
+  )
+
+  const activityBlock = (
+    <MemberActivityHeatmaps
+      activity={activity}
+      loading={activityLoading}
+      error={activityError}
+    />
+  )
+
+  const closeFooter = (
+    <div
+      className={
+        compact
+          ? "border-t border-slate-800/80 px-4 py-3"
+          : "border-t border-slate-800/80 px-5 py-4 sm:px-6"
+      }
+    >
+      <Button
+        type="button"
+        variant="outline"
+        className="h-9 w-full border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+        onClick={onClose}
+      >
+        Close
+      </Button>
+    </div>
+  )
+
+  if (!compact) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="shrink-0 border-b border-slate-800/80 px-5 py-4 sm:px-6">
+          {profileHeader}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+          <div className="grid gap-6 md:grid-cols-2 md:gap-8">
+            <div className="space-y-5">
+              {referralTable}
+            </div>
+            <div className="min-w-0 space-y-5">
+              {balanceCards}
+              {activityBlock}
+            </div>
+          </div>
+        </div>
+
+        {closeFooter}
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col">
+      <div className="border-b border-slate-800/80 px-4 py-3">{profileHeader}</div>
+
+      <div className="space-y-3 overflow-y-auto px-4 py-3">
+        {balanceCards}
+        {referralTable}
+        {activityBlock}
+      </div>
+
+      {closeFooter}
     </div>
   )
 }
@@ -386,12 +486,13 @@ export default function MembersPage() {
   const [members, setMembers] = useState<Member[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active")
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(MIN_PAGE_SIZE)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [filterOpen, setFilterOpen] = useState(false)
   const [showStatusChart, setShowStatusChart] = useState(false)
   const [isDesktop, setIsDesktop] = useState(false)
+  const tableViewportRef = useRef<HTMLDivElement | null>(null)
 
   const refreshMembers = useCallback(async () => {
     try {
@@ -418,7 +519,6 @@ export default function MembersPage() {
     const media = window.matchMedia("(min-width: 1024px)")
     const sync = () => {
       setIsDesktop(media.matches)
-      setFilterOpen(false)
       if (media.matches) setShowStatusChart(false)
     }
     sync()
@@ -427,15 +527,6 @@ export default function MembersPage() {
   }, [])
 
   const selectedMember = members.find((m) => m.id === selectedId) ?? null
-  const statusFilterLabel =
-    statusFilters.find((filter) => filter.value === statusFilter)?.label ??
-    "All"
-
-  function handleStatusFilterChange(value: StatusFilter) {
-    setStatusFilter(value)
-    setPage(1)
-    setFilterOpen(false)
-  }
 
   const counts = useMemo(() => {
     return members.reduce(
@@ -451,7 +542,7 @@ export default function MembersPage() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return members.filter((member) => {
-      if (statusFilter !== "all" && member.status !== statusFilter) return false
+      if (member.status !== statusFilter) return false
       if (!q) return true
       return (
         member.name.toLowerCase().includes(q) ||
@@ -463,27 +554,43 @@ export default function MembersPage() {
     })
   }, [members, query, statusFilter])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(Math.max(1, page), totalPages)
   const visiblePages = pageWindow(currentPage, totalPages)
 
   const pageItems = useMemo(() => {
-    const start = (currentPage - 1) * PAGE_SIZE
-    return filtered.slice(start, start + PAGE_SIZE)
-  }, [filtered, currentPage])
+    const start = (currentPage - 1) * pageSize
+    return filtered.slice(start, start + pageSize)
+  }, [filtered, currentPage, pageSize])
 
-  const listKey = `${statusFilter}|${query.trim().toLowerCase()}|${currentPage}`
+  const listKey = `${statusFilter}|${query.trim().toLowerCase()}|${currentPage}|${pageSize}`
+
+  useEffect(() => {
+    const node = tableViewportRef.current
+    if (!node || typeof ResizeObserver === "undefined") return
+
+    const updatePageSize = () => {
+      const thead = node.querySelector("thead")
+      const theadHeight = thead?.getBoundingClientRect().height ?? 40
+      const available = node.clientHeight - theadHeight
+      const next = Math.max(
+        MIN_PAGE_SIZE,
+        Math.floor(available / ROW_HEIGHT_PX),
+      )
+      setPageSize((prev) => (prev === next ? prev : next))
+    }
+
+    const observer = new ResizeObserver(updatePageSize)
+    observer.observe(node)
+    updatePageSize()
+    return () => observer.disconnect()
+  }, [])
 
   const summaryStats: {
-    key: string
+    key: StatusFilter
     label: string
     value: string
   }[] = [
-    {
-      key: "total",
-      label: "Total Members",
-      value: formatCount(counts.total),
-    },
     {
       key: "active",
       label: "Active",
@@ -534,9 +641,9 @@ export default function MembersPage() {
   }
 
   return (
-    <div className="pay-yaman-grid min-h-[100svh] text-slate-100">
-      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-8 px-3 py-10 sm:px-4 lg:px-6">
-        <div className="login-enter login-enter-brand space-y-6">
+    <div className="pay-yaman-grid flex h-full min-h-0 flex-col text-slate-100">
+      <div className="relative z-10 mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col gap-8 px-3 py-10 sm:px-4 lg:px-6">
+        <div className="login-enter login-enter-brand shrink-0 space-y-6">
           <AdminPageBanner page="members" />
           {loadError ? (
             <p className="text-sm text-rose-300" role="alert">
@@ -568,13 +675,15 @@ export default function MembersPage() {
               </Button>
             </header>
           ) : null}
-          <Separator className="bg-slate-800/80" />
+          {!isDesktop ? (
+            <Separator className="bg-slate-800/80" />
+          ) : null}
         </div>
 
         {!isDesktop && showStatusChart && (
           <section
             aria-label="Member status chart"
-            className="login-enter login-enter-form rounded-xl bg-slate-950/55 px-4 py-5 ring-1 ring-slate-800/80 backdrop-blur-sm"
+            className="login-enter login-enter-form shrink-0 rounded-xl bg-slate-950/55 px-4 py-5 ring-1 ring-slate-800/80 backdrop-blur-sm"
           >
             <MembersChart
               total={counts.total}
@@ -585,211 +694,79 @@ export default function MembersPage() {
           </section>
         )}
 
+        <div className="flex min-h-0 flex-1 flex-col">
         <section
           aria-label="Member directory"
-          className="login-enter login-enter-footer overflow-hidden rounded-xl bg-slate-950/55 ring-1 ring-slate-800/80 backdrop-blur-sm"
+          className="login-enter login-enter-footer flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-slate-950/55 ring-1 ring-slate-800/80 backdrop-blur-sm"
         >
-          {isDesktop && (
-            <div
-              aria-label="Member summary"
-              className="grid grid-cols-4 gap-3 border-b border-slate-800/80 p-4"
-            >
-              {summaryStats.map((stat) => (
-                <StatCard
-                  key={stat.key}
-                  value={stat.value}
-                  label={stat.label}
-                  split="50/50"
-                />
-              ))}
-            </div>
-          )}
+          <div
+            role="tablist"
+            aria-label="Filter by status"
+            className={
+              isDesktop
+                ? "grid shrink-0 grid-cols-4 gap-3 border-b border-slate-800/80 p-4"
+                : "grid shrink-0 grid-cols-3 gap-3 border-b border-slate-800/80 p-4"
+            }
+          >
+            {isDesktop ? (
+              <StatCard
+                value={formatCount(counts.total)}
+                label="Total Members"
+                split="50/50"
+              />
+            ) : null}
+            {summaryStats.map((stat) => (
+              <StatCard
+                key={stat.key}
+                value={stat.value}
+                label={stat.label}
+                split="50/50"
+                selected={statusFilter === stat.key}
+                onClick={() => {
+                  setStatusFilter(stat.key)
+                  setPage(1)
+                }}
+              />
+            ))}
+          </div>
 
-          <div className="flex flex-col gap-4 border-b border-slate-800/80 px-4 py-4 sm:px-5">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex w-full items-center gap-2 lg:max-w-md">
-                <div className="relative min-w-0 flex-1">
-                  <Search
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-500"
-                  />
-                  <Input
-                    value={query}
-                    onChange={(event) => {
-                      setQuery(event.target.value)
-                      setPage(1)
-                    }}
-                    placeholder="Search name, username, email, or ID"
-                    className="h-9 border-slate-700 bg-slate-900/60 pr-3 pl-9 text-slate-100 placeholder:text-slate-500 focus-visible:border-slate-700 focus-visible:ring-0"
-                    aria-label="Search members"
-                  />
-                </div>
-
-                {!isDesktop && (
-                  <>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-label={`Filter by status: ${statusFilterLabel}`}
-                      title={statusFilterLabel}
-                      className={
-                        statusFilter === "all"
-                          ? "size-9 shrink-0 border-slate-700 bg-slate-900/80 p-0 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
-                          : "size-9 shrink-0 border-cyan-400/40 bg-cyan-400/10 p-0 text-cyan-200 hover:bg-cyan-400/20 hover:text-cyan-100"
-                      }
-                      onClick={() => setFilterOpen(true)}
-                    >
-                      <ListFilter
-                        aria-hidden="true"
-                        className={
-                          statusFilter === "all"
-                            ? "size-3.5 text-cyan-300"
-                            : "size-3.5"
-                        }
-                      />
-                    </Button>
-                    <Drawer open={filterOpen} onOpenChange={setFilterOpen}>
-                      <DrawerContent className="border-slate-800 bg-slate-950 text-slate-100">
-                        <DrawerHeader className="border-b border-slate-800 text-left">
-                          <DrawerTitle className="text-slate-100">
-                            Filter by status
-                          </DrawerTitle>
-                          <DrawerDescription className="text-slate-400">
-                            Choose which members to show.
-                          </DrawerDescription>
-                        </DrawerHeader>
-                        <div
-                          role="listbox"
-                          aria-label="Filter by status"
-                          className="flex flex-col gap-1 px-3 py-3"
-                        >
-                          {statusFilters.map((filter) => {
-                            const isSelected = statusFilter === filter.value
-                            const meta =
-                              filter.value === "all"
-                                ? null
-                                : statusMeta[filter.value]
-                            return (
-                              <button
-                                key={filter.value}
-                                type="button"
-                                role="option"
-                                aria-selected={isSelected}
-                                onClick={() =>
-                                  handleStatusFilterChange(filter.value)
-                                }
-                                className={
-                                  isSelected
-                                    ? meta
-                                      ? `flex items-center justify-between gap-3 rounded-lg px-3 py-3 text-left text-sm font-medium ${meta.selectedClass}`
-                                      : "flex items-center justify-between gap-3 rounded-lg bg-cyan-400/15 px-3 py-3 text-left text-sm font-medium text-cyan-100 ring-1 ring-cyan-400/35"
-                                    : "flex items-center justify-between gap-3 rounded-lg px-3 py-3 text-left text-sm font-medium text-slate-300 ring-1 ring-transparent hover:bg-slate-900/80 hover:text-slate-100"
-                                }
-                              >
-                                <span className="inline-flex items-center gap-2">
-                                  {meta && (
-                                    <span
-                                      aria-hidden="true"
-                                      className={`size-2.5 shrink-0 rounded-[2px] ${meta.boxClass}`}
-                                    />
-                                  )}
-                                  {filter.label}
-                                </span>
-                                {isSelected && (
-                                  <Check
-                                    aria-hidden="true"
-                                    className={`size-4 ${
-                                      meta
-                                        ? meta.boxClass.replace("bg-", "text-")
-                                        : "text-cyan-300"
-                                    }`}
-                                  />
-                                )}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </DrawerContent>
-                    </Drawer>
-                  </>
-                )}
-              </div>
-
-              {isDesktop && (
-                <RadioGroup
-                  value={statusFilter}
-                  onValueChange={(value) => {
-                    if (!value) return
-                    handleStatusFilterChange(value as StatusFilter)
-                  }}
-                  aria-label="Filter by status"
-                  className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 lg:w-auto lg:justify-end"
-                >
-                  {statusFilters.map((filter) => {
-                    const id = `member-status-${filter.value}`
-                    const isSelected = statusFilter === filter.value
-                    const meta =
-                      filter.value === "all"
-                        ? null
-                        : statusMeta[filter.value]
-                    return (
-                      <div
-                        key={filter.value}
-                        className="flex items-center gap-2"
-                      >
-                        <RadioGroupItem
-                          id={id}
-                          value={filter.value}
-                          className={
-                            meta
-                              ? `border-slate-500 bg-slate-900 dark:bg-slate-900 [&_[data-slot=radio-group-indicator]_span]:bg-slate-950 ${meta.radioClass}`
-                              : "border-slate-500 bg-slate-900 focus-visible:border-cyan-400 focus-visible:ring-cyan-400/30 data-checked:border-cyan-400 data-checked:bg-cyan-400 dark:bg-slate-900 dark:data-checked:bg-cyan-400 [&_[data-slot=radio-group-indicator]_span]:bg-slate-950"
-                          }
-                        />
-                        <Label
-                          htmlFor={id}
-                          className={
-                            isSelected
-                              ? "inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-slate-50"
-                              : "inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-slate-300 hover:text-slate-100"
-                          }
-                        >
-                          {meta && (
-                            <span
-                              aria-hidden="true"
-                              className={`size-2 shrink-0 rounded-[2px] ${meta.boxClass}`}
-                            />
-                          )}
-                          {filter.label}
-                        </Label>
-                      </div>
-                    )
-                  })}
-                </RadioGroup>
-              )}
+          <div className="flex shrink-0 flex-col gap-4 border-b border-slate-800/80 px-4 py-4 sm:px-5">
+            <div className="relative min-w-0 w-full lg:max-w-md">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-500"
+              />
+              <Input
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value)
+                  setPage(1)
+                }}
+                placeholder="Search name, username, email, or ID"
+                className="h-9 border-slate-700 bg-slate-900/60 pr-3 pl-9 text-slate-100 placeholder:text-slate-500 focus-visible:border-slate-700 focus-visible:ring-0"
+                aria-label="Search members"
+              />
             </div>
           </div>
 
-          <div className="h-[23.5rem] lg:h-[28.5rem]">
+          <div ref={tableViewportRef} className="min-h-0 flex-1 overflow-hidden">
             <Table>
               <TableHeader>
                 <TableRow className="border-slate-800/80 hover:bg-transparent">
-                  <TableHead className="px-4 text-slate-400 sm:px-5">
+                  <TableHead className="h-10 px-4 text-slate-400 sm:px-5">
                     Member
                   </TableHead>
-                  <TableHead className="hidden text-slate-400 md:table-cell">
-                    Balance
+                  <TableHead className="hidden h-10 text-slate-400 md:table-cell">
+                    Credits
                   </TableHead>
-                  <TableHead className="hidden text-slate-400 lg:table-cell">
+                  <TableHead className="hidden h-10 text-slate-400 lg:table-cell">
                     Packages
                   </TableHead>
-                  <TableHead className="hidden text-slate-400 md:table-cell">
+                  <TableHead className="hidden h-10 text-slate-400 md:table-cell">
                     Joined
                   </TableHead>
-                  <TableHead className="text-slate-400">Status</TableHead>
-                  <TableHead className="w-12 px-4 text-right text-slate-400 sm:px-5">
-                    <span className="sr-only">View</span>
+                  <TableHead className="h-10 px-4 text-slate-400 sm:px-5">
+                    Status
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -797,8 +774,8 @@ export default function MembersPage() {
                 {pageItems.length === 0 ? (
                   <TableRow className="members-row-enter border-0 hover:bg-transparent">
                     <TableCell
-                      colSpan={6}
-                      className="h-[20.5rem] px-4 text-center align-middle text-sm text-slate-500 sm:px-5 lg:h-[25.5rem]"
+                      colSpan={5}
+                      className="h-[20rem] px-4 text-center align-middle text-sm text-slate-500 sm:px-5"
                     >
                       No members match this search.
                     </TableCell>
@@ -808,18 +785,36 @@ export default function MembersPage() {
                     {pageItems.map((member, index) => (
                       <TableRow
                         key={member.id}
-                        className="members-row-enter border-slate-800/80 hover:bg-slate-900/40"
+                        tabIndex={0}
+                        aria-label={`View ${member.name}`}
+                        className="members-row-enter cursor-pointer border-slate-800/80 hover:bg-slate-900/40"
                         style={{ animationDelay: `${index * 45}ms` }}
+                        onMouseEnter={() => {
+                          void prefetchMemberDetail(member.id)
+                        }}
+                        onFocus={() => {
+                          void prefetchMemberDetail(member.id)
+                        }}
+                        onClick={() => setSelectedId(member.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault()
+                            setSelectedId(member.id)
+                          }
+                        }}
                       >
-                        <TableCell className="h-[4.1rem] px-4 py-3 sm:px-5 lg:h-[5.1rem] lg:py-5">
-                          <div className="flex items-center gap-3">
-                            <Avatar className="bg-slate-900 ring-1 ring-slate-700/80">
-                              <AvatarFallback className="bg-slate-900 text-xs font-medium text-cyan-300">
+                        <TableCell className="h-[69px] px-4 py-2 sm:px-5">
+                          <div className="flex items-center gap-2.5">
+                            <Avatar
+                              size="sm"
+                              className="bg-slate-900 ring-1 ring-slate-700/80"
+                            >
+                              <AvatarFallback className="bg-slate-900 text-[10px] font-medium text-cyan-300">
                                 {initials(member.name)}
                               </AvatarFallback>
                             </Avatar>
                             <div className="min-w-0">
-                              <p className="truncate font-medium text-slate-50">
+                              <p className="truncate text-sm font-medium text-slate-50">
                                 {member.name}
                               </p>
                               <p className="truncate text-xs text-slate-500">
@@ -832,34 +827,22 @@ export default function MembersPage() {
                             </div>
                           </div>
                         </TableCell>
-                        <TableCell className="hidden font-mono text-sm text-slate-100 tabular-nums md:table-cell">
-                          {formatPeso(member.balance)}
+                        <TableCell className="hidden py-2 text-sm text-slate-100 tabular-nums md:table-cell">
+                          {formatPeso(member.depositBalance)}
                         </TableCell>
-                        <TableCell className="hidden font-mono text-sm text-slate-300 tabular-nums lg:table-cell">
+                        <TableCell className="hidden py-2 text-sm text-slate-300 tabular-nums lg:table-cell">
                           {formatCount(member.packagesBought)}
                         </TableCell>
-                        <TableCell className="hidden text-sm text-slate-300 md:table-cell">
+                        <TableCell className="hidden py-2 text-sm text-slate-300 md:table-cell">
                           {format(parseISO(member.joinedAt), "MMM d, yyyy")}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="px-4 py-2 sm:px-5">
                           <StatusBadge status={member.status} />
-                        </TableCell>
-                        <TableCell className="px-4 text-right sm:px-5">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`View ${member.name}`}
-                            className="text-slate-400 hover:bg-transparent hover:text-slate-100"
-                            onClick={() => setSelectedId(member.id)}
-                          >
-                            <Eye aria-hidden="true" className="size-4" />
-                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}
                     {Array.from(
-                      { length: PAGE_SIZE - pageItems.length },
+                      { length: Math.max(0, pageSize - pageItems.length) },
                       (_, index) => (
                         <TableRow
                           key={`spacer-${index}`}
@@ -867,8 +850,8 @@ export default function MembersPage() {
                           className="border-slate-800/80 hover:bg-transparent"
                         >
                           <TableCell
-                            colSpan={6}
-                            className="h-[4.1rem] px-4 py-3 sm:px-5 lg:h-[5.1rem] lg:py-5"
+                            colSpan={5}
+                            className="h-[69px] px-4 py-2 sm:px-5"
                           />
                         </TableRow>
                       ),
@@ -878,121 +861,125 @@ export default function MembersPage() {
               </TableBody>
             </Table>
           </div>
-
-          <div className="flex flex-col gap-3 border-t border-slate-800/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <p className="text-xs text-slate-500 tabular-nums">
-              Page {currentPage} of {totalPages} · {PAGE_SIZE} per page
-            </p>
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={currentPage <= 1 || filtered.length === 0}
-                aria-label="Previous page"
-                className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40"
-                onClick={() => setPage(Math.max(1, currentPage - 1))}
-              >
-                <ChevronLeft aria-hidden="true" className="size-3.5" />
-                Prev
-              </Button>
-              {visiblePages[0] > 1 && (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    disabled={filtered.length === 0}
-                    aria-label="Page 1"
-                    className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
-                    onClick={() => setPage(1)}
-                  >
-                    1
-                  </Button>
-                  {visiblePages[0] > 2 && (
-                    <span className="px-1 text-xs text-slate-500">…</span>
-                  )}
-                </>
-              )}
-              {visiblePages.map((pageNumber) => {
-                const isActive = pageNumber === currentPage
-                return (
-                  <Button
-                    key={pageNumber}
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    disabled={filtered.length === 0}
-                    aria-label={`Page ${pageNumber}`}
-                    aria-current={isActive ? "page" : undefined}
-                    className={
-                      isActive
-                        ? "border-cyan-400/40 bg-cyan-400/15 text-cyan-200 hover:bg-cyan-400/20 hover:text-cyan-100"
-                        : "border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
-                    }
-                    onClick={() => setPage(pageNumber)}
-                  >
-                    {pageNumber}
-                  </Button>
-                )
-              })}
-              {visiblePages[visiblePages.length - 1] < totalPages && (
-                <>
-                  {visiblePages[visiblePages.length - 1] < totalPages - 1 && (
-                    <span className="px-1 text-xs text-slate-500">…</span>
-                  )}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    disabled={filtered.length === 0}
-                    aria-label={`Page ${totalPages}`}
-                    className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
-                    onClick={() => setPage(totalPages)}
-                  >
-                    {totalPages}
-                  </Button>
-                </>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={currentPage >= totalPages || filtered.length === 0}
-                aria-label="Next page"
-                className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40"
-                onClick={() =>
-                  setPage(Math.min(totalPages, currentPage + 1))
-                }
-              >
-                Next
-                <ChevronRight aria-hidden="true" className="size-3.5" />
-              </Button>
-            </div>
-          </div>
         </section>
+
+        <nav
+          aria-label="Member pages"
+          className="mt-3 flex shrink-0 flex-col gap-3 pb-2 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="text-xs text-slate-500 tabular-nums">
+            Page {currentPage} of {totalPages} · {pageSize} per page
+          </p>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage <= 1 || filtered.length === 0}
+              aria-label="Previous page"
+              className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40"
+              onClick={() => setPage(Math.max(1, currentPage - 1))}
+            >
+              <ChevronLeft aria-hidden="true" className="size-3.5" />
+              Prev
+            </Button>
+            {visiblePages[0] > 1 && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  disabled={filtered.length === 0}
+                  aria-label="Page 1"
+                  className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                  onClick={() => setPage(1)}
+                >
+                  1
+                </Button>
+                {visiblePages[0] > 2 && (
+                  <span className="px-1 text-xs text-slate-500">…</span>
+                )}
+              </>
+            )}
+            {visiblePages.map((pageNumber) => {
+              const isActive = pageNumber === currentPage
+              return (
+                <Button
+                  key={pageNumber}
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  disabled={filtered.length === 0}
+                  aria-label={`Page ${pageNumber}`}
+                  aria-current={isActive ? "page" : undefined}
+                  className={
+                    isActive
+                      ? "border-cyan-400/40 bg-cyan-400/15 text-cyan-200 hover:bg-cyan-400/20 hover:text-cyan-100"
+                      : "border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                  }
+                  onClick={() => setPage(pageNumber)}
+                >
+                  {pageNumber}
+                </Button>
+              )
+            })}
+            {visiblePages[visiblePages.length - 1] < totalPages && (
+              <>
+                {visiblePages[visiblePages.length - 1] < totalPages - 1 && (
+                  <span className="px-1 text-xs text-slate-500">…</span>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  disabled={filtered.length === 0}
+                  aria-label={`Page ${totalPages}`}
+                  className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                  onClick={() => setPage(totalPages)}
+                >
+                  {totalPages}
+                </Button>
+              </>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage >= totalPages || filtered.length === 0}
+              aria-label="Next page"
+              className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40"
+              onClick={() =>
+                setPage(Math.min(totalPages, currentPage + 1))
+              }
+            >
+              Next
+              <ChevronRight aria-hidden="true" className="size-3.5" />
+            </Button>
+          </div>
+        </nav>
+        </div>
       </div>
 
       {isDesktop ? (
-        <Sheet
+        <Dialog
           open={selectedMember !== null}
           onOpenChange={(open) => {
             if (!open) setSelectedId(null)
           }}
         >
-          <SheetContent
-            side="right"
+          <DialogContent
             showCloseButton={false}
-            className="w-full gap-0 border-l border-slate-800 bg-slate-950 p-0 text-slate-100 sm:max-w-md"
+            overlayClassName="bg-black/70 supports-backdrop-filter:backdrop-blur-sm"
+            className="flex max-h-[min(92svh,44rem)] w-[calc(100%-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden border-0 bg-slate-950 p-0 text-slate-100 ring-1 ring-slate-700/80 sm:max-w-3xl"
           >
-            <SheetHeader className="sr-only">
-              <SheetTitle>
+            <DialogHeader className="sr-only">
+              <DialogTitle>
                 {selectedMember ? selectedMember.name : "Member details"}
-              </SheetTitle>
-              <SheetDescription>
-                Review member profile, balances, and verification status.
-              </SheetDescription>
-            </SheetHeader>
+              </DialogTitle>
+              <DialogDescription>
+                Review member profile, balances, and daily activity.
+              </DialogDescription>
+            </DialogHeader>
             {selectedMember && (
               <MemberDetail
                 member={selectedMember}
@@ -1000,8 +987,8 @@ export default function MembersPage() {
                 onClose={() => setSelectedId(null)}
               />
             )}
-          </SheetContent>
-        </Sheet>
+          </DialogContent>
+        </Dialog>
       ) : (
         <Drawer
           open={selectedMember !== null}
@@ -1015,7 +1002,7 @@ export default function MembersPage() {
                 {selectedMember ? selectedMember.name : "Member details"}
               </DrawerTitle>
               <DrawerDescription>
-                Review member profile, balances, and verification status.
+                Review member profile, balances, and daily activity.
               </DrawerDescription>
             </DrawerHeader>
             {selectedMember && (

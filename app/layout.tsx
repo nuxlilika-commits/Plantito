@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Syne } from "next/font/google";
+import { Geist_Mono, Nunito, Syne } from "next/font/google";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
-const geistSans = Geist({
+const nunito = Nunito({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
 const geistMono = Geist_Mono({
@@ -25,7 +26,7 @@ export const metadata: Metadata = {
     template: "%s · Plantito",
   },
   description:
-    "Plantito admin — deposits, withdrawals, members, packages, and sales.",
+    "Plantito is a plan-and-wallet app—deposit funds, start timed growth plans, claim harvests to Earnings, and withdraw with a clear transaction trail.",
   applicationName: "Plantito",
 };
 
@@ -33,9 +34,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${plantitoBrand.variable} h-full antialiased`}
+      className={`${nunito.variable} ${geistMono.variable} ${plantitoBrand.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
+      <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <TooltipProvider>{children}</TooltipProvider>
       </body>
     </html>

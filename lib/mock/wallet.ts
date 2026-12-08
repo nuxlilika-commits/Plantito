@@ -12,6 +12,23 @@ export type WalletActivityKind =
 
 export type WalletActivityStatus = "pending" | "completed" | "rejected"
 
+/** Optional related details for the transaction detail drawer. */
+export type WalletActivityDetails = {
+  method?: string | null
+  accountName?: string | null
+  accountNumber?: string | null
+  note?: string | null
+  /** When the member submitted the deposit/withdrawal request. */
+  requestedAt?: string | null
+  /** When an admin approved or rejected the request. */
+  reviewedAt?: string | null
+  packageName?: string | null
+  durationMinutes?: number | null
+  earningsPercent?: number | null
+  claimAmount?: number | null
+  investedAmount?: number | null
+}
+
 export type WalletActivity = {
   id: string
   kind: WalletActivityKind
@@ -21,6 +38,7 @@ export type WalletActivity = {
   fee?: number
   status: WalletActivityStatus
   at: string
+  details?: WalletActivityDetails
 }
 
 export type WalletProfile = {
@@ -473,6 +491,7 @@ export function finalizeDepositReview(
   }
 
   const credit = decision === "confirmed" ? Math.abs(activity.amount) : 0
+  const reviewedAt = new Date().toISOString()
   const next: WalletState = {
     ...state,
     deposit: Number((state.deposit + credit).toFixed(2)),
@@ -481,6 +500,8 @@ export function finalizeDepositReview(
         ? {
             ...row,
             status: decision === "confirmed" ? "completed" : "rejected",
+            // Completed/rejected activity counts on review day, not request day.
+            at: reviewedAt,
           }
         : row,
     ),
@@ -518,6 +539,7 @@ export function finalizeWithdrawalReview(
   }
 
   const held = Math.abs(activity.amount)
+  const reviewedAt = new Date().toISOString()
   const next: WalletState = {
     ...state,
     earnings:
@@ -529,6 +551,8 @@ export function finalizeWithdrawalReview(
         ? {
             ...row,
             status: decision === "approved" ? "completed" : "rejected",
+            // Completed/rejected activity counts on review day, not request day.
+            at: reviewedAt,
           }
         : row,
     ),

@@ -29,80 +29,13 @@ export type PlantSpecies = {
   name: string
   unlockLevel: number
   description: string
-  /** Which built-in SVG visual to render. */
+  /** Which built-in SVG / mature PNG visual to render when imageUrl is empty. */
   skin: PlantSkin
+  /** Optional uploaded mature plant image (public URL). */
+  imageUrl?: string | null
+  /** Admin-controlled display order for member package lists. */
+  sortOrder?: number
 }
-
-/** Ready-made plants offered when admin clicks New plant. */
-export type NewPlantPreset = {
-  id: string
-  name: string
-  description: string
-  skin: PlantSkin
-}
-
-export const NEW_PLANT_PRESETS: readonly NewPlantPreset[] = [
-  {
-    id: "fern",
-    name: "Fern",
-    description: "A feathery shade-lover that unfurls with each stage.",
-    skin: "Fern",
-  },
-  {
-    id: "bamboo",
-    name: "Bamboo",
-    description: "Fast-rising stalks that reward steady watering.",
-    skin: "Bamboo",
-  },
-  {
-    id: "lavender",
-    name: "Lavender",
-    description: "Soft purple blooms with a calm, steady yield.",
-    skin: "Lavender",
-  },
-  {
-    id: "jade",
-    name: "Jade",
-    description: "A thick-leaved succulent built for patient growers.",
-    skin: "Jade",
-  },
-  {
-    id: "orchid",
-    name: "Orchid",
-    description: "A rare showpiece that peaks into vivid color.",
-    skin: "Orchid",
-  },
-  {
-    id: "bonsai",
-    name: "Bonsai",
-    description: "A tiny twisted tree with cloud-like canopy pads.",
-    skin: "Bonsai",
-  },
-  {
-    id: "rose",
-    name: "Rose",
-    description: "A classic stem rose that opens into deep red petals.",
-    skin: "Rose",
-  },
-  {
-    id: "snake",
-    name: "Snake",
-    description: "Upright sword leaves with bold cream stripes.",
-    skin: "Snake",
-  },
-  {
-    id: "lily",
-    name: "Lily",
-    description: "Broad leaves crowned by a white peace spathe.",
-    skin: "Lily",
-  },
-  {
-    id: "palm",
-    name: "Palm",
-    description: "A slender trunk topped with fan-shaped fronds.",
-    skin: "Palm",
-  },
-] as const
 
 export const PLANTS_STORAGE_KEY = "plantito-admin-plants"
 export const PLANTS_UPDATED_EVENT = "plantito-plants-updated"
@@ -112,6 +45,59 @@ export function isPlantSkin(value: unknown): value is PlantSkin {
   return (
     typeof value === "string" &&
     (PLANT_SKINS as readonly string[]).includes(value)
+  )
+}
+
+/** Built-in plant looks shipped with the app (mature PNG / SVG skin). */
+export type AppPlantLook = {
+  id: string
+  name: string
+  description: string
+  skin: PlantSkin
+}
+
+const APP_PLANT_LOOK_DESCRIPTIONS: Record<PlantSkin, string> = {
+  Sprout: "Your first little plant.",
+  Thornling: "A resilient thorny plant.",
+  Bloom: "A plant that begins to flower.",
+  Aloe: "A hardy succulent.",
+  Clover: "A lucky leafy plant.",
+  Ivy: "A trailing vine.",
+  Cactus: "A spiny desert plant.",
+  Monstera: "A tropical split-leaf plant.",
+  Sunflower: "A bright flowering plant.",
+  Eden: "A rare botanical masterpiece.",
+  Fern: "A feathery shade-lover that unfurls with each stage.",
+  Bamboo: "Fast-rising stalks that reward steady watering.",
+  Lavender: "Soft purple blooms with a calm, steady yield.",
+  Jade: "A thick-leaved succulent built for patient growers.",
+  Orchid: "A rare showpiece that peaks into vivid color.",
+  Bonsai: "A tiny twisted tree with cloud-like canopy pads.",
+  Rose: "A classic stem rose that opens into deep red petals.",
+  Snake: "Upright sword leaves with bold cream stripes.",
+  Lily: "Broad leaves crowned by a white peace spathe.",
+  Palm: "A slender trunk topped with fan-shaped fronds.",
+}
+
+export const APP_PLANT_LOOKS: readonly AppPlantLook[] = PLANT_SKINS.map(
+  (skin) => ({
+    id: skin.toLowerCase(),
+    name: skin,
+    description: APP_PLANT_LOOK_DESCRIPTIONS[skin],
+    skin,
+  }),
+)
+
+/** App plant looks not already used by a catalog/package plant. */
+export function getAvailableAppPlantLooks(plants: PlantSpecies[]) {
+  const usedSkins = new Set(plants.map((plant) => plant.skin))
+  const usedNames = new Set(
+    plants.map((plant) => plant.name.trim().toLowerCase()),
+  )
+  return APP_PLANT_LOOKS.filter(
+    (look) =>
+      !usedSkins.has(look.skin) &&
+      !usedNames.has(look.name.trim().toLowerCase()),
   )
 }
 
@@ -203,39 +189,6 @@ function notifyPlantsUpdated() {
   }
 }
 
-export function subscribePlantsUpdated(onUpdate: () => void) {
-  if (typeof window === "undefined") return () => {}
-
-  function onStorage(event: StorageEvent) {
-    if (event.key === PLANTS_STORAGE_KEY) onUpdate()
-  }
-
-  function onVisibility() {
-    if (document.visibilityState === "visible") onUpdate()
-  }
-
-  window.addEventListener(PLANTS_UPDATED_EVENT, onUpdate)
-  window.addEventListener("storage", onStorage)
-  window.addEventListener("focus", onUpdate)
-  window.addEventListener("visibilitychange", onVisibility)
-
-  let channel: BroadcastChannel | null = null
-  try {
-    channel = new BroadcastChannel(PLANTS_BROADCAST_CHANNEL)
-    channel.onmessage = () => onUpdate()
-  } catch {
-    channel = null
-  }
-
-  return () => {
-    window.removeEventListener(PLANTS_UPDATED_EVENT, onUpdate)
-    window.removeEventListener("storage", onStorage)
-    window.removeEventListener("focus", onUpdate)
-    window.removeEventListener("visibilitychange", onVisibility)
-    channel?.close()
-  }
-}
-
 export function normalizePlantSpecies(value: unknown): PlantSpecies | null {
   if (!value || typeof value !== "object") return null
   const row = value as Partial<PlantSpecies>
@@ -257,12 +210,24 @@ export function normalizePlantSpecies(value: unknown): PlantSpecies | null {
       ? row.name
       : "Sprout"
 
+  const sortOrder =
+    typeof row.sortOrder === "number" && Number.isFinite(row.sortOrder)
+      ? Math.floor(row.sortOrder)
+      : Math.max(1, Math.floor(row.unlockLevel)) * 10
+
   return {
     id: Math.floor(row.id),
     name: row.name.trim(),
     unlockLevel: Math.max(1, Math.floor(row.unlockLevel)),
     description: row.description.trim(),
     skin,
+    sortOrder,
+    imageUrl:
+      typeof row.imageUrl === "string" && row.imageUrl.trim()
+        ? row.imageUrl.trim()
+        : row.imageUrl === null
+          ? null
+          : undefined,
   }
 }
 
@@ -362,10 +327,6 @@ export function getPlantByName(name: string) {
   )
 }
 
-export function plantStagesHref(species: Pick<PlantSpecies, "name">) {
-  return `/user/plant/stages?species=${encodeURIComponent(species.name)}`
-}
-
 export function getAvailablePlants(level: number) {
   const safeLevel = effectivePlantLevel(level)
   return getPlantSpeciesCatalog()
@@ -380,16 +341,6 @@ export function getNextPlant(level: number) {
     getPlantSpeciesCatalog()
       .filter((plant) => plant.unlockLevel > safeLevel)
       .sort((a, b) => a.unlockLevel - b.unlockLevel)[0] ?? null
-  )
-}
-
-/** Presets not yet in the catalog (by name). */
-export function getUnusedNewPlantPresets(
-  plants: PlantSpecies[] = getPlantSpeciesCatalog(),
-) {
-  const used = new Set(plants.map((plant) => plant.name.toLowerCase()))
-  return NEW_PLANT_PRESETS.filter(
-    (preset) => !used.has(preset.name.toLowerCase()),
   )
 }
 

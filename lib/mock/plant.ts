@@ -258,9 +258,11 @@ export function earningsPercentFromPackage(
   return growthPercentFromPrice(pkg.price)
 }
 
-/** Claimable pesos = price × percent. */
+/** Claimable pesos = price + (price × earnings%). */
 export function claimAmountFromPercent(price: number, percent: number) {
-  return Number(((price * Math.max(0, percent)) / 100).toFixed(2))
+  const safePrice = Math.max(0, price)
+  const profit = (safePrice * Math.max(0, percent)) / 100
+  return Number((safePrice + profit).toFixed(2))
 }
 
 export function claimAmountFromPrice(price: number) {

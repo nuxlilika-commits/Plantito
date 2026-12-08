@@ -2,20 +2,24 @@ import {
   getSupabaseBrowserClient,
   getSupabaseUser,
 } from "@/lib/supabase/client"
+import { createId } from "@/lib/create-id"
 import { getMemberPlantView, type MemberPlantSnapshot } from "@/lib/plant-state"
-import type { AchievementBadgeId } from "@/lib/mock/achievements"
 import type { BoosterOffer, BundleKind, BundleOffer } from "@/lib/mock/growth-offers"
 import type { Deposit, DepositStatus } from "@/lib/mock/deposits"
 import type { Member, MemberStatus } from "@/lib/mock/members"
 import type { PaymentKind, PaymentMode } from "@/lib/mock/payment-modes"
 import {
   formatGrowthBonus,
-  PACKAGE_GROWTH_STAGES,
+  MIN_PACKAGE_PRICE,
   type WateringPackage,
 } from "@/lib/mock/packages"
 import type { PlantSkin, PlantSpecies } from "@/lib/mock/plant-species"
 import type { Withdrawal, WithdrawalStatus } from "@/lib/mock/withdrawals"
-import type { WalletActivity, WalletState } from "@/lib/mock/wallet"
+import type {
+  WalletActivity,
+  WalletActivityDetails,
+  WalletState,
+} from "@/lib/mock/wallet"
 
 export const APP_DATA_UPDATED_EVENT = "plantito-app-data-updated"
 const APP_DATA_CHANNEL_NAME = "plantito-app-data"
@@ -31,7 +35,16 @@ function broadcastAppDataUpdated() {
   }
 }
 
+/** In-flight plant snapshot; cleared on mutations so refresh cannot reuse stale data. */
+let memberPlantRequest: Promise<{
+  snapshot: MemberPlantSnapshot
+  species: PlantSpecies[]
+  receivedAt: number
+}> | null = null
+
 function notifyAppDataUpdated() {
+  // Drop any in-flight snapshot so listeners refetch post-mutation data.
+  memberPlantRequest = null
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(APP_DATA_UPDATED_EVENT))
     broadcastAppDataUpdated()
@@ -86,7 +99,10 @@ export type UserPlantMarketState = {
   level: number
   progress: number
   currentSpeciesId: number | null
+  /** Still-growing purchase, if any. */
   activePurchase: PlantMarketPurchase | null
+  /** Countdown for `activePurchase`; null when nothing is growing. */
+  activeSession: { remainingMs: number; progress: number } | null
 }
 
 export type PlantMilestoneQuote = {
@@ -148,6 +164,30 @@ const DEFAULT_WITHDRAWAL_SCHEDULE: WithdrawalSchedule = {
   targetDate: null,
 }
 
+type DepositRequestJoin = {
+  payment_method_name: string | null
+  note: string | null
+  requested_at: string | null
+  reviewed_at: string | null
+}
+
+type WithdrawalRequestJoin = {
+  payout_method_name: string | null
+  account_name: string | null
+  account_number: string | null
+  note: string | null
+  requested_at: string | null
+  reviewed_at: string | null
+}
+
+type PlantPurchaseJoin = {
+  package_name: string | null
+  duration_minutes: number | null
+  earnings_percent: number | null
+  claim_amount: number | null
+  price: number | null
+}
+
 type TransactionRow = {
   id: string
   kind: WalletActivity["kind"]
@@ -156,7 +196,69 @@ type TransactionRow = {
   fee: number
   status: WalletActivity["status"]
   created_at: string
+  deposit_requests?: DepositRequestJoin | DepositRequestJoin[] | null
+  withdrawal_requests?: WithdrawalRequestJoin | WithdrawalRequestJoin[] | null
+  plant_purchases?: PlantPurchaseJoin | PlantPurchaseJoin[] | null
 }
+
+function oneRelated<T>(value: T | T[] | null | undefined): T | null {
+  if (!value) return null
+  return Array.isArray(value) ? (value[0] ?? null) : value
+}
+
+function mapTransactionDetails(row: TransactionRow): WalletActivityDetails | undefined {
+  const deposit = oneRelated(row.deposit_requests)
+  const withdrawal = oneRelated(row.withdrawal_requests)
+  const purchase = oneRelated(row.plant_purchases)
+
+  const details: WalletActivityDetails = {}
+  if (deposit) {
+    details.method = deposit.payment_method_name
+    details.note = deposit.note
+    details.requestedAt = deposit.requested_at
+    details.reviewedAt = deposit.reviewed_at
+  }
+  if (withdrawal) {
+    details.method = withdrawal.payout_method_name
+    details.accountName = withdrawal.account_name
+    details.accountNumber = withdrawal.account_number
+    details.note = withdrawal.note
+    details.requestedAt = withdrawal.requested_at
+    details.reviewedAt = withdrawal.reviewed_at
+  }
+  if (purchase) {
+    details.packageName = purchase.package_name
+    details.durationMinutes =
+      purchase.duration_minutes == null
+        ? null
+        : Number(purchase.duration_minutes)
+    details.earningsPercent =
+      purchase.earnings_percent == null
+        ? null
+        : Number(purchase.earnings_percent)
+    details.claimAmount =
+      purchase.claim_amount == null ? null : Number(purchase.claim_amount)
+    details.investedAmount =
+      purchase.price == null ? null : Number(purchase.price)
+  }
+
+  return Object.values(details).some((value) => value != null && value !== "")
+    ? details
+    : undefined
+}
+
+const WALLET_TRANSACTION_SELECT = `
+  id,
+  kind,
+  label,
+  amount,
+  fee,
+  status,
+  created_at,
+  deposit_requests ( payment_method_name, note, requested_at, reviewed_at ),
+  withdrawal_requests ( payout_method_name, account_name, account_number, note, requested_at, reviewed_at ),
+  plant_purchases ( package_name, duration_minutes, earnings_percent, claim_amount, price )
+`.replace(/\s+/g, " ").trim()
 
 function raiseIfError(error: { message: string } | null) {
   if (error) throw new Error(error.message)
@@ -185,7 +287,33 @@ function mapTransaction(row: TransactionRow): WalletActivity {
     fee: Number(row.fee),
     status: row.status,
     at: row.created_at,
+    details: mapTransactionDetails(row),
   }
+}
+
+export async function updateMemberProfile(input: {
+  displayName: string
+  phone: string
+}) {
+  const displayName = input.displayName.trim()
+  if (!displayName || displayName.length > 100) {
+    throw new Error("Enter a display name between 1 and 100 characters.")
+  }
+  const phone = input.phone.trim()
+  if (phone.length > 30) {
+    throw new Error("Phone number is too long.")
+  }
+
+  const { supabase, userId } = await getAuthenticatedUserId()
+  const { error } = await supabase
+    .from("profiles")
+    .update({
+      display_name: displayName,
+      phone: phone || null,
+    })
+    .eq("id", userId)
+  raiseIfError(error)
+  notifyAppDataUpdated()
 }
 
 export async function loadWalletState(): Promise<AuthenticatedWalletState> {
@@ -203,7 +331,7 @@ export async function loadWalletState(): Promise<AuthenticatedWalletState> {
       .single(),
     supabase
       .from("wallet_transactions")
-      .select("id, kind, label, amount, fee, status, created_at")
+      .select(WALLET_TRANSACTION_SELECT)
       .eq("user_id", userId)
       .order("created_at", { ascending: false }),
   ])
@@ -223,7 +351,9 @@ export async function loadWalletState(): Promise<AuthenticatedWalletState> {
     joinedAt: profile.created_at,
     deposit: Number(wallet.deposit_balance),
     earnings: Number(wallet.earnings_balance),
-    transactions: (transactionsResult.data as TransactionRow[]).map(mapTransaction),
+    transactions: ((transactionsResult.data ?? []) as unknown as TransactionRow[]).map(
+      mapTransaction,
+    ),
   }
 }
 
@@ -231,23 +361,158 @@ export async function loadWalletTransactions(): Promise<WalletActivity[]> {
   const { supabase, userId } = await getAuthenticatedUserId()
   const { data, error } = await supabase
     .from("wallet_transactions")
-    .select("id, kind, label, amount, fee, status, created_at")
+    .select(WALLET_TRANSACTION_SELECT)
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
   raiseIfError(error)
-  return ((data ?? []) as TransactionRow[]).map(mapTransaction)
+  return ((data ?? []) as unknown as TransactionRow[]).map(mapTransaction)
+}
+
+const DEPOSIT_RECEIPT_MAX_BYTES = 10 * 1024 * 1024
+
+function guessImageMime(file: File): string {
+  if (file.type && file.type !== "application/octet-stream") return file.type
+  const name = file.name.toLowerCase()
+  if (name.endsWith(".png")) return "image/png"
+  if (name.endsWith(".webp")) return "image/webp"
+  if (name.endsWith(".gif")) return "image/gif"
+  if (name.endsWith(".avif")) return "image/avif"
+  if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg"
+  return "image/jpeg"
+}
+
+export async function uploadDepositReceipt(file: File): Promise<string> {
+  const { prepareUploadImage } = await import("@/lib/image/prepare-upload-image")
+  const prepared = await prepareUploadImage(file)
+  const mime = guessImageMime(prepared)
+  const allowedTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "image/avif",
+  ]
+  if (!allowedTypes.includes(mime)) {
+    throw new Error("Choose a JPEG, PNG, WebP, GIF, or AVIF receipt image.")
+  }
+  if (prepared.size > DEPOSIT_RECEIPT_MAX_BYTES) {
+    throw new Error("Receipt images must be 10 MB or smaller.")
+  }
+
+  const extensions: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/avif": "avif",
+  }
+  const { supabase, userId } = await getAuthenticatedUserId()
+  const path = `${userId}/${createId()}.${extensions[mime]}`
+  const { data, error } = await supabase.storage
+    .from("deposit-receipts")
+    .upload(path, prepared, {
+      cacheControl: "31536000",
+      contentType: mime,
+      upsert: false,
+    })
+  if (error) {
+    const message = error.message || "Receipt upload failed."
+    if (/failed to fetch/i.test(message)) {
+      throw new Error(
+        "Could not upload the receipt. Check your connection and try again with a clearer, smaller photo.",
+      )
+    }
+    throw new Error(message)
+  }
+  if (!data?.path) {
+    throw new Error("Receipt upload did not return a file path.")
+  }
+  // Store the private object path; viewers resolve a short-lived signed URL.
+  return data.path
+}
+
+const DEPOSIT_RECEIPT_PATH_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[^/?#]+$/i
+
+export function depositReceiptObjectPath(stored: string | null | undefined) {
+  const value = stored?.trim()
+  if (!value) return null
+  if (DEPOSIT_RECEIPT_PATH_RE.test(value)) return value
+  const match = value.match(/deposit-receipts\/([^?#]+)/i)
+  if (!match?.[1]) return null
+  const path = decodeURIComponent(match[1])
+  return DEPOSIT_RECEIPT_PATH_RE.test(path) ? path : null
+}
+
+async function signedDepositReceiptUrls(paths: string[]) {
+  const unique = Array.from(new Set(paths.filter(Boolean)))
+  if (unique.length === 0) return new Map<string, string>()
+
+  const { supabase } = await getAuthenticatedUserId()
+  const { data, error } = await supabase.storage
+    .from("deposit-receipts")
+    .createSignedUrls(unique, 60 * 60)
+  raiseIfError(error)
+
+  const signed = new Map<string, string>()
+  for (const row of data ?? []) {
+    if (row.path && row.signedUrl && !row.error) {
+      signed.set(row.path, row.signedUrl)
+    }
+  }
+  return signed
+}
+
+export type WalletRequestKind = "deposit" | "withdrawal"
+
+export type WalletRequestGate = {
+  kind: WalletRequestKind
+  pendingCount: number
+  maxPending: number
+  cooldownSeconds: number
+  secondsRemaining: number
+  canSubmit: boolean
+}
+
+export async function loadWalletRequestGate(
+  kind: WalletRequestKind,
+): Promise<WalletRequestGate> {
+  const { supabase } = await getAuthenticatedUserId()
+  const { data, error } = await supabase.rpc("user_wallet_request_gate", {
+    p_kind: kind,
+  })
+  raiseIfError(error)
+  const row = (data ?? {}) as Partial<WalletRequestGate>
+  const pendingCount = Number(row.pendingCount ?? 0)
+  const maxPending = Number(row.maxPending ?? 3)
+  const cooldownSeconds = Number(row.cooldownSeconds ?? 300)
+  const secondsRemaining = Number(row.secondsRemaining ?? 0)
+  return {
+    kind,
+    pendingCount,
+    maxPending,
+    cooldownSeconds,
+    secondsRemaining,
+    canSubmit: pendingCount < maxPending && secondsRemaining <= 0,
+  }
 }
 
 export async function requestDeposit(input: {
   amount: number
   paymentMethodId: string
-  reference?: string
+  receiptUrl: string
 }) {
   const { supabase } = await getAuthenticatedUserId()
+  const receiptPath =
+    depositReceiptObjectPath(input.receiptUrl) ?? input.receiptUrl.trim()
+  if (!receiptPath) {
+    throw new Error("Deposit receipt is required.")
+  }
   const { data, error } = await supabase.rpc("user_request_deposit", {
     p_amount: input.amount,
     p_payment_method_id: input.paymentMethodId,
-    p_reference: input.reference ?? "",
+    p_reference: "",
+    p_receipt_url: receiptPath,
   })
   raiseIfError(error)
   if (!data) throw new Error("Deposit request could not be created.")
@@ -337,14 +602,41 @@ export async function requestWithdrawal(input: {
   return String(data)
 }
 
-export async function purchasePackage(packageId: string) {
+export async function purchasePackage(packageId: string, amount: number) {
+  if (!Number.isFinite(amount) || amount < MIN_PACKAGE_PRICE) {
+    throw new Error(`Minimum investment is ₱${MIN_PACKAGE_PRICE}.`)
+  }
   const { supabase } = await getAuthenticatedUserId()
   const { data, error } = await supabase.rpc("user_purchase_package", {
     p_package_id: packageId,
+    p_amount: amount,
   })
   raiseIfError(error)
   notifyAppDataUpdated()
   return String(data)
+}
+
+/** Live growing/harvestable counts keyed by package id. Empty if unavailable. */
+export async function loadPackagePopularity(): Promise<Record<string, number>> {
+  try {
+    const { supabase } = await getAuthenticatedUserId()
+    const { data, error } = await supabase.rpc("user_package_popularity")
+    if (error || !data || typeof data !== "object" || Array.isArray(data)) {
+      return {}
+    }
+    const counts: Record<string, number> = {}
+    for (const [packageId, value] of Object.entries(
+      data as Record<string, unknown>,
+    )) {
+      const count = Number(value)
+      if (packageId && Number.isFinite(count) && count > 0) {
+        counts[packageId] = Math.floor(count)
+      }
+    }
+    return counts
+  } catch {
+    return {}
+  }
 }
 
 type MemberPlantLoadResult = {
@@ -352,8 +644,6 @@ type MemberPlantLoadResult = {
   species: PlantSpecies[]
   receivedAt: number
 }
-
-let memberPlantRequest: Promise<MemberPlantLoadResult> | null = null
 
 export function loadMemberPlant(): Promise<MemberPlantLoadResult> {
   if (memberPlantRequest) return memberPlantRequest
@@ -390,35 +680,28 @@ async function loadMemberPlantFromSupabase(): Promise<MemberPlantLoadResult> {
     result.error?.message.includes("user_plant_snapshot")
   if (!missingSnapshotRpc) raiseIfError(result.error)
 
-  const [profileResult, progressResult, purchasesResult, achievementsResult] =
-    await Promise.all([
-      supabase
-        .from("profiles")
-        .select("display_name")
-        .eq("id", userId)
-        .maybeSingle(),
-      supabase
-        .from("plant_progress")
-        .select("level, current_species_id")
-        .eq("user_id", userId)
-        .maybeSingle(),
-      supabase
-        .from("plant_purchases")
-        .select("id, package_name, claim_amount, price, growth_percent, duration_minutes, purchased_at, plant_level, status")
-        .eq("user_id", userId)
-        .in("status", ["growing", "harvestable", "completed"])
-        .order("purchased_at", { ascending: false }),
-      supabase
-        .from("user_achievements")
-        .select("badge_id, equipped")
-        .eq("user_id", userId)
-        .not("claimed_at", "is", null),
-    ])
+  const [profileResult, progressResult, purchasesResult] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("display_name")
+      .eq("id", userId)
+      .maybeSingle(),
+    supabase
+      .from("plant_progress")
+      .select("level, current_species_id")
+      .eq("user_id", userId)
+      .maybeSingle(),
+    supabase
+      .from("plant_purchases")
+      .select("id, package_name, claim_amount, price, growth_percent, duration_minutes, purchased_at, plant_level, status")
+      .eq("user_id", userId)
+      .in("status", ["growing", "harvestable", "completed"])
+      .order("purchased_at", { ascending: false }),
+  ])
 
   raiseIfError(profileResult.error)
   raiseIfError(progressResult.error)
   raiseIfError(purchasesResult.error)
-  raiseIfError(achievementsResult.error)
   if (!profileResult.data) throw new Error("Plant account not found.")
 
   const completedGrowth: Record<string, number> = {}
@@ -454,10 +737,6 @@ async function loadMemberPlantFromSupabase(): Promise<MemberPlantLoadResult> {
     serverTime: new Date().toISOString(),
     completedGrowth,
     purchases: activePurchases,
-    badges: (achievementsResult.data ?? []).map((row) => ({
-      id: row.badge_id as AchievementBadgeId,
-      equipped: row.equipped,
-    })),
   }
 
   return { snapshot, species, receivedAt: performance.now() }
@@ -466,18 +745,19 @@ async function loadMemberPlantFromSupabase(): Promise<MemberPlantLoadResult> {
 export async function loadUserPlantMarketState(): Promise<UserPlantMarketState> {
   const [{ snapshot, species }, packages] = await Promise.all([loadMemberPlant(), loadPackages()])
   const view = getMemberPlantView(snapshot, species, Date.parse(snapshot.serverTime))
-  return {
-    species, packages, level: Math.max(1, view.level), progress: view.progress,
-    currentSpeciesId: view.currentSpecies?.id ?? null,
-    activePurchase: view.activeSessions[0]?.purchase ?? null,
-  }
-}
+  const growing = view.activeSessions[0] ?? null
 
-export async function updateAchievement(action: "claim" | "equip", badgeId: AchievementBadgeId | null) {
-  const { supabase } = await getAuthenticatedUserId()
-  const { error } = await supabase.rpc("user_update_achievement", { p_action: action, p_badge_id: badgeId })
-  raiseIfError(error)
-  notifyAppDataUpdated()
+  return {
+    species,
+    packages,
+    level: Math.max(1, view.level),
+    progress: view.progress,
+    currentSpeciesId: view.currentSpecies?.id ?? null,
+    activePurchase: growing?.purchase ?? null,
+    activeSession: growing
+      ? { remainingMs: growing.remainingMs, progress: growing.progress }
+      : null,
+  }
 }
 
 export async function loadReferralSummary() {
@@ -485,19 +765,28 @@ export async function loadReferralSummary() {
   const { data, error } = await supabase.rpc("user_referral_summary")
   raiseIfError(error)
   if (!data) throw new Error("Referral account not found.")
-  return data as {
+  const summary = data as {
     username: string
     invitedBy: string | null
     invitedCount: number
     qualifyingCount: number
-    claimedMilestones?: number[]
+    commissionLevels: {
+      level: number
+      rate: number
+      claimableAmount: number
+      claimedAmount: number
+    }[]
   }
+  if (!Array.isArray(summary.commissionLevels)) {
+    throw new Error("Referral commissions are not installed yet. Run the latest database migration.")
+  }
+  return summary
 }
 
-export async function claimReferralReward(milestonePeople: number) {
+export async function claimReferralCommission(level: number) {
   const { supabase } = await getAuthenticatedUserId()
-  const { data, error } = await supabase.rpc("user_claim_referral_reward", {
-    p_milestone_people: milestonePeople,
+  const { data, error } = await supabase.rpc("user_claim_referral_commission", {
+    p_level: level,
   })
   raiseIfError(error)
   notifyAppDataUpdated()
@@ -567,20 +856,22 @@ export async function loadPlantMilestoneQuote(
   const templateImageUrl = quote.template_image_url
   const pkg: WateringPackage = {
     id: `ms-${quotedSpeciesId}-to-${targetProgress}`,
-    name: `${speciesName} · ${stageShortLabel}`,
+    name: speciesName,
     durationMinutes,
     price,
     growthBonus: formatGrowthBonus(expNeeded),
     earningsPercent,
-    description: `Grow ${speciesName} through ${stageLabel} (${Math.round(currentProgress)}% → ${targetProgress}%) · +${expNeeded} exp.`,
-    notes: stageShortLabel,
+    description: `Grow ${speciesName} (${Math.round(currentProgress)}% → ${targetProgress}%) · +${expNeeded} exp.`,
+    notes: "",
     notesExpiresAt: null,
     imageDataUrl:
       typeof templateImageUrl === "string" ? templateImageUrl : null,
-    growthStage: null,
+    growthStage: "mature",
     speciesId: quotedSpeciesId,
     status: "active",
   }
+  void stageLabel
+  void stageShortLabel
 
   return {
     pkg,
@@ -688,10 +979,12 @@ export async function loadPaymentMethods(): Promise<PaymentMode[]> {
   const { supabase } = await getAuthenticatedUserId()
   const { data, error } = await supabase
     .from("payment_methods")
-    .select("id, name, kind, account_name, account_number, instructions, status, sort_order")
+    .select(
+      "id, name, kind, account_name, account_number, instructions, status, sort_order, qr_image_url",
+    )
     .order("sort_order", { ascending: true })
   raiseIfError(error)
-  return (data ?? []).map((row) => ({
+  return (data ?? []).map((row, index) => ({
     id: row.id,
     name: row.name,
     kind: row.kind,
@@ -699,11 +992,60 @@ export async function loadPaymentMethods(): Promise<PaymentMode[]> {
     accountNumber: row.account_number,
     instructions: row.instructions,
     status: row.status,
+    sortOrder: Number(row.sort_order ?? (index + 1) * 10),
+    qrImageUrl:
+      typeof row.qr_image_url === "string" && row.qr_image_url.trim()
+        ? row.qr_image_url
+        : null,
   })) as PaymentMode[]
 }
 
+const PAYMENT_QR_MAX_BYTES = 5 * 1024 * 1024
+
+export async function uploadPaymentQrImage(file: File): Promise<string> {
+  const allowedTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "image/avif",
+  ]
+  if (!allowedTypes.includes(file.type)) {
+    throw new Error("Choose a JPEG, PNG, WebP, GIF, or AVIF QR image.")
+  }
+  if (file.size > PAYMENT_QR_MAX_BYTES) {
+    throw new Error("QR images must be 5 MB or smaller.")
+  }
+
+  const extensions: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/avif": "avif",
+  }
+  const { supabase } = await getAuthenticatedUserId()
+  const path = `${createId()}.${extensions[file.type]}`
+  const { data, error } = await supabase.storage
+    .from("payment-qr-images")
+    .upload(path, file, {
+      cacheControl: "31536000",
+      contentType: file.type,
+      upsert: false,
+    })
+  raiseIfError(error)
+  if (!data?.path) {
+    throw new Error("QR upload did not return a file path.")
+  }
+  return supabase.storage.from("payment-qr-images").getPublicUrl(data.path).data
+    .publicUrl
+}
+
 export async function savePaymentMethod(
-  input: Omit<PaymentMode, "id"> & { id?: string },
+  input: Omit<PaymentMode, "id" | "sortOrder"> & {
+    id?: string
+    sortOrder?: number
+  },
 ) {
   const { supabase } = await getAuthenticatedUserId()
   const record = {
@@ -713,16 +1055,33 @@ export async function savePaymentMethod(
     account_number: input.accountNumber.trim(),
     instructions: input.instructions.trim(),
     status: input.status,
+    qr_image_url: input.qrImageUrl?.trim() || null,
   }
-  const query = input.id
-    ? supabase.from("payment_methods").update(record).eq("id", input.id)
-    : supabase.from("payment_methods").insert({
-        ...record,
-        id: `pay-${crypto.randomUUID()}`,
-        sort_order: 0,
-      })
-  const { error } = await query
-  raiseIfError(error)
+  if (input.id) {
+    const { error } = await supabase
+      .from("payment_methods")
+      .update(record)
+      .eq("id", input.id)
+    raiseIfError(error)
+  } else {
+    const { data: maxRow, error: maxError } = await supabase
+      .from("payment_methods")
+      .select("sort_order")
+      .order("sort_order", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    raiseIfError(maxError)
+    const nextOrder =
+      typeof input.sortOrder === "number"
+        ? input.sortOrder
+        : Number(maxRow?.sort_order ?? 0) + 10
+    const { error } = await supabase.from("payment_methods").insert({
+      ...record,
+      id: `pay-${createId()}`,
+      sort_order: nextOrder,
+    })
+    raiseIfError(error)
+  }
   notifyAppDataUpdated()
 }
 
@@ -739,9 +1098,26 @@ export async function setPaymentMethodStatus(
   notifyAppDataUpdated()
 }
 
+export async function reorderPaymentMethods(methodIds: string[]) {
+  const { supabase } = await getAuthenticatedUserId()
+  if (!Array.isArray(methodIds) || methodIds.length === 0) {
+    throw new Error("Payment method order is required.")
+  }
+  if (methodIds.some((id) => typeof id !== "string" || !id.trim())) {
+    throw new Error("Payment method order contains an invalid id.")
+  }
+  const { error } = await supabase.rpc("admin_reorder_payment_methods", {
+    p_method_ids: methodIds.map((id) => id.trim()),
+  })
+  raiseIfError(error)
+  notifyAppDataUpdated()
+}
+
 export async function deletePaymentMethod(id: string) {
   const { supabase } = await getAuthenticatedUserId()
-  const { error } = await supabase.from("payment_methods").delete().eq("id", id)
+  const { error } = await supabase.rpc("admin_delete_payment_method", {
+    p_method_id: id,
+  })
   raiseIfError(error)
   notifyAppDataUpdated()
 }
@@ -820,6 +1196,7 @@ function mapDeposit(
     amount: Number(row.amount),
     method: String(row.payment_method_name),
     reference: String(row.reference ?? ""),
+    receiptUrl: row.receipt_url ? String(row.receipt_url) : null,
     status: status as DepositStatus,
     requestedAt: String(row.requested_at),
     reviewedAt: row.reviewed_at ? String(row.reviewed_at) : null,
@@ -832,7 +1209,9 @@ export async function loadDepositRequests(): Promise<Deposit[]> {
   const [requestsResult, profilesResult] = await Promise.all([
     supabase
       .from("deposit_requests")
-      .select("id, user_id, amount, payment_method_name, reference, status, requested_at, reviewed_at, note")
+      .select(
+        "id, user_id, amount, payment_method_name, reference, receipt_url, status, requested_at, reviewed_at, note",
+      )
       .order("requested_at", { ascending: false }),
     supabase.from("profiles").select("id, username, display_name"),
   ])
@@ -843,9 +1222,24 @@ export async function loadDepositRequests(): Promise<Deposit[]> {
       (row) => [row.id, row],
     ),
   )
-  return (requestsResult.data ?? []).map((row) =>
-    mapDeposit(row as unknown as Record<string, unknown>, profiles),
-  )
+  const rows = requestsResult.data ?? []
+  const receiptPaths = rows
+    .map((row) =>
+      depositReceiptObjectPath(
+        (row as { receipt_url?: string | null }).receipt_url,
+      ),
+    )
+    .filter((path): path is string => Boolean(path))
+  const signedByPath = await signedDepositReceiptUrls(receiptPaths)
+
+  return rows.map((row) => {
+    const deposit = mapDeposit(row as unknown as Record<string, unknown>, profiles)
+    const path = depositReceiptObjectPath(deposit.receiptUrl)
+    return {
+      ...deposit,
+      receiptUrl: (path && signedByPath.get(path)) || null,
+    }
+  })
 }
 
 function mapWithdrawal(
@@ -896,7 +1290,9 @@ export async function loadPlantSpecies(options?: {
   const { supabase } = await getAuthenticatedUserId()
   let query = supabase
     .from("plant_species")
-    .select("id, name, description, skin, unlock_level, enabled, sort_order")
+    .select(
+      "id, name, description, skin, unlock_level, enabled, sort_order, image_url",
+    )
     .order("sort_order", { ascending: true })
   if (!options?.includeDisabled) query = query.eq("enabled", true)
   const { data, error } = await query
@@ -907,6 +1303,8 @@ export async function loadPlantSpecies(options?: {
     description: row.description,
     skin: row.skin,
     unlockLevel: Number(row.unlock_level ?? 0),
+    imageUrl: row.image_url ? String(row.image_url) : null,
+    sortOrder: Number(row.sort_order ?? 0),
   })) as PlantSpecies[]
 }
 
@@ -925,7 +1323,7 @@ export async function loadPackages(options?: {
     id: row.id,
     name: row.name,
     durationMinutes: Number(row.duration_minutes),
-    price: Number(row.price),
+    price: Math.max(MIN_PACKAGE_PRICE, Number(row.price)),
     growthBonus: `${Number(row.growth_percent)}%`,
     earningsPercent: Number(row.earnings_percent),
     description: row.description,
@@ -1016,33 +1414,106 @@ export async function saveGrowthBundles(
 
 export async function saveAdminPackage(pkg: WateringPackage) {
   const { supabase } = await getAuthenticatedUserId()
-  const stageIndex = PACKAGE_GROWTH_STAGES.findIndex(
-    (stage) => stage.stage === pkg.growthStage,
-  )
-  const { error } = await supabase.from("investment_packages").upsert(
-    {
+  if (!Number.isFinite(pkg.price) || pkg.price < MIN_PACKAGE_PRICE) {
+    throw new Error(`Package price must be at least ₱${MIN_PACKAGE_PRICE}.`)
+  }
+  const row = {
+    species_id: pkg.speciesId == null ? null : String(pkg.speciesId),
+    name: pkg.name.replace(/\s·\sMature$/i, "").trim() || pkg.name,
+    description: pkg.description,
+    duration_minutes: pkg.durationMinutes,
+    price: pkg.price,
+    growth_percent: 100,
+    earnings_percent: pkg.earningsPercent,
+    growth_stage: "mature" as const,
+    notes: pkg.notes?.trim() || "",
+    notes_expires_at:
+      pkg.notesExpiresAt == null
+        ? null
+        : new Date(pkg.notesExpiresAt).toISOString(),
+    image_url: pkg.imageDataUrl,
+    status: pkg.status,
+  }
+
+  const { data: existing, error: lookupError } = await supabase
+    .from("investment_packages")
+    .select("id")
+    .eq("id", pkg.id)
+    .maybeSingle()
+  raiseIfError(lookupError)
+
+  if (existing) {
+    const { error } = await supabase
+      .from("investment_packages")
+      .update(row)
+      .eq("id", pkg.id)
+    raiseIfError(error)
+  } else {
+    const { error } = await supabase.from("investment_packages").insert({
       id: pkg.id,
-      species_id: pkg.speciesId == null ? null : String(pkg.speciesId),
-      name: pkg.name,
-      description: pkg.description,
-      duration_minutes: pkg.durationMinutes,
-      price: pkg.price,
-      growth_percent: Number.parseFloat(pkg.growthBonus) || 0,
-      earnings_percent: pkg.earningsPercent,
-      growth_stage: pkg.growthStage,
-      notes: pkg.notes,
-      notes_expires_at:
-        pkg.notesExpiresAt == null
-          ? null
-          : new Date(pkg.notesExpiresAt).toISOString(),
-      image_url: pkg.imageDataUrl,
-      status: pkg.status,
-      sort_order: Math.max(0, pkg.speciesId ?? 0) * 10 + stageIndex + 1,
-    },
-    { onConflict: "id" },
-  )
+      ...row,
+      sort_order: Math.max(0, pkg.speciesId ?? 0) * 10 + 1,
+    })
+    raiseIfError(error)
+  }
+  notifyAppDataUpdated()
+}
+
+/** Updates the plant blurb members see on package cards. */
+export async function saveAdminPlantSpecies(input: {
+  id: number
+  description: string
+}) {
+  const { supabase } = await getAuthenticatedUserId()
+  const { error } = await supabase
+    .from("plant_species")
+    .update({
+      description: input.description.trim() || "Plant package.",
+    })
+    .eq("id", String(input.id))
   raiseIfError(error)
   notifyAppDataUpdated()
+}
+
+const PLANT_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+
+export async function uploadPlantImage(file: File): Promise<string> {
+  const allowedTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "image/avif",
+  ]
+  if (!allowedTypes.includes(file.type)) {
+    throw new Error("Choose a JPEG, PNG, WebP, GIF, or AVIF image.")
+  }
+  if (file.size > PLANT_IMAGE_MAX_BYTES) {
+    throw new Error("Plant images must be 10 MB or smaller.")
+  }
+
+  const extensions: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/avif": "avif",
+  }
+  const { supabase } = await getAuthenticatedUserId()
+  const path = `${createId()}.${extensions[file.type]}`
+  const { data, error } = await supabase.storage
+    .from("plant-images")
+    .upload(path, file, {
+      cacheControl: "31536000",
+      contentType: file.type,
+      upsert: false,
+    })
+  raiseIfError(error)
+  if (!data?.path) {
+    throw new Error("Plant image upload did not return a file path.")
+  }
+  return supabase.storage.from("plant-images").getPublicUrl(data.path).data
+    .publicUrl
 }
 
 export async function createAdminPlant(input: {
@@ -1050,6 +1521,7 @@ export async function createAdminPlant(input: {
   unlockLevel: number
   description: string
   skin: PlantSkin
+  imageUrl?: string | null
 }) {
   const { supabase } = await getAuthenticatedUserId()
   const { data, error } = await supabase.rpc("admin_create_plant", {
@@ -1057,6 +1529,7 @@ export async function createAdminPlant(input: {
     p_unlock_level: input.unlockLevel,
     p_description: input.description,
     p_skin: input.skin,
+    p_image_url: input.imageUrl?.trim() || null,
   })
   raiseIfError(error)
   if (typeof data !== "string" || !Number.isFinite(Number(data))) {
@@ -1064,6 +1537,33 @@ export async function createAdminPlant(input: {
   }
   notifyAppDataUpdated()
   return Number(data)
+}
+
+export async function deleteAdminPlant(speciesId: number) {
+  const { supabase } = await getAuthenticatedUserId()
+  if (!Number.isFinite(speciesId) || speciesId <= 0) {
+    throw new Error("Plant id is invalid.")
+  }
+  const { error } = await supabase.rpc("admin_delete_plant", {
+    p_species_id: String(speciesId),
+  })
+  raiseIfError(error)
+  notifyAppDataUpdated()
+}
+
+export async function reorderAdminPlants(speciesIds: number[]) {
+  const { supabase } = await getAuthenticatedUserId()
+  if (!Array.isArray(speciesIds) || speciesIds.length === 0) {
+    throw new Error("Plant order is required.")
+  }
+  if (speciesIds.some((id) => !Number.isFinite(id) || id <= 0)) {
+    throw new Error("Plant order contains an invalid id.")
+  }
+  const { error } = await supabase.rpc("admin_reorder_plants", {
+    p_species_ids: speciesIds.map((id) => String(id)),
+  })
+  raiseIfError(error)
+  notifyAppDataUpdated()
 }
 
 export async function reviewDeposit(
@@ -1118,26 +1618,164 @@ export async function loadAdminMembers(): Promise<Member[]> {
     phone: string
     status: string
     balance: number
+    deposit_balance?: number | null
+    earnings_balance?: number | null
     total_deposits: number
     packages_bought: number
     joined_at: string
     last_active_at: string | null
     referrer: string | null
+    invited_count?: number | null
+    qualifying_count?: number | null
   }
-  return ((data ?? []) as AdminMemberRow[]).map((row) => ({
-    id: row.id,
-    name: row.name,
-    username: row.username,
-    email: row.email,
-    phone: row.phone,
-    status: normalizeMemberStatus(row.status),
-    balance: Number(row.balance),
-    totalDeposits: Number(row.total_deposits),
-    packagesBought: Number(row.packages_bought),
-    joinedAt: row.joined_at,
-    lastActiveAt: row.last_active_at ?? "",
-    referrer: row.referrer,
-  }))
+  return ((data ?? []) as AdminMemberRow[]).map((row) => {
+    const balance = Number(row.balance)
+    const depositBalance = Number(row.deposit_balance ?? balance)
+    const earningsBalance = Number(row.earnings_balance ?? 0)
+    return {
+      id: row.id,
+      name: row.name,
+      username: row.username,
+      email: row.email,
+      phone: row.phone,
+      status: normalizeMemberStatus(row.status),
+      balance,
+      depositBalance,
+      earningsBalance,
+      totalDeposits: Number(row.total_deposits),
+      packagesBought: Number(row.packages_bought),
+      joinedAt: row.joined_at,
+      lastActiveAt: row.last_active_at ?? "",
+      referrer: row.referrer,
+      invitedCount: Number(row.invited_count ?? 0),
+      qualifyingCount: Number(row.qualifying_count ?? 0),
+    }
+  })
+}
+
+/** Daily counts for GitHub-style activity heatmaps on a member profile. */
+export type MemberActivityMetric = "deposit" | "withdrawal" | "package"
+
+export type MemberDailyActivity = Record<MemberActivityMetric, Record<string, number>>
+
+const EMPTY_MEMBER_DAILY_ACTIVITY: MemberDailyActivity = {
+  deposit: {},
+  withdrawal: {},
+  package: {},
+}
+
+function asDayCountMap(value: unknown): Record<string, number> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {}
+  const next: Record<string, number> = {}
+  for (const [day, count] of Object.entries(value as Record<string, unknown>)) {
+    const amount = Number(count)
+    if (!day || !Number.isFinite(amount) || amount <= 0) continue
+    next[day] = amount
+  }
+  return next
+}
+
+export async function loadAdminMemberDailyActivity(
+  userId: string,
+  weeks = 26,
+): Promise<MemberDailyActivity> {
+  const { supabase } = await getAuthenticatedUserId()
+  const { data, error } = await supabase.rpc("admin_member_daily_activity", {
+    p_user_id: userId,
+    p_weeks: weeks,
+  })
+  raiseIfError(error)
+
+  const payload =
+    data && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : {}
+
+  return {
+    deposit: asDayCountMap(payload.deposit),
+    package: asDayCountMap(payload.package),
+    withdrawal: asDayCountMap(payload.withdrawal),
+  }
+}
+
+export type AdminMemberReferralLevel = {
+  level: number
+  rate: number
+  claimableAmount: number
+  claimedAmount: number
+}
+
+export type AdminMemberReferralSummary = {
+  username: string
+  invitedBy: string | null
+  invitedCount: number
+  qualifyingCount: number
+  commissionLevels: AdminMemberReferralLevel[]
+}
+
+function asReferralLevels(value: unknown): AdminMemberReferralLevel[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((row) => {
+      if (!row || typeof row !== "object" || Array.isArray(row)) return null
+      const item = row as Record<string, unknown>
+      const level = Number(item.level)
+      const rate = Number(item.rate)
+      const claimableAmount = Number(item.claimableAmount)
+      const claimedAmount = Number(item.claimedAmount)
+      if (
+        !Number.isFinite(level) ||
+        !Number.isFinite(rate) ||
+        !Number.isFinite(claimableAmount) ||
+        !Number.isFinite(claimedAmount)
+      ) {
+        return null
+      }
+      return { level, rate, claimableAmount, claimedAmount }
+    })
+    .filter((row): row is AdminMemberReferralLevel => row !== null)
+}
+
+export async function loadAdminMemberReferralSummary(
+  userId: string,
+): Promise<AdminMemberReferralSummary> {
+  const { supabase } = await getAuthenticatedUserId()
+  const { data, error } = await supabase.rpc("admin_member_referral_summary", {
+    p_user_id: userId,
+  })
+  raiseIfError(error)
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("Unable to load member referral summary.")
+  }
+
+  const payload = data as Record<string, unknown>
+  const levels = asReferralLevels(payload.commissionLevels)
+  return {
+    username: typeof payload.username === "string" ? payload.username : "",
+    invitedBy:
+      typeof payload.invitedBy === "string" ? payload.invitedBy : null,
+    invitedCount: Number(payload.invitedCount ?? 0),
+    qualifyingCount: Number(payload.qualifyingCount ?? 0),
+    commissionLevels: Array.from({ length: 10 }, (_, index) => {
+      const level = index + 1
+      return (
+        levels.find((row) => row.level === level) ?? {
+          level,
+          rate: level === 1 ? 10 : 1,
+          claimableAmount: 0,
+          claimedAmount: 0,
+        }
+      )
+    }),
+  }
+}
+
+export function emptyMemberDailyActivity(): MemberDailyActivity {
+  return {
+    deposit: { ...EMPTY_MEMBER_DAILY_ACTIVITY.deposit },
+    withdrawal: { ...EMPTY_MEMBER_DAILY_ACTIVITY.withdrawal },
+    package: { ...EMPTY_MEMBER_DAILY_ACTIVITY.package },
+  }
 }
 
 export async function loadAdminPlantSales(): Promise<
@@ -1158,6 +1796,28 @@ export async function loadAdminPlantSales(): Promise<
     price: Number(row.price),
     purchasedAt: row.purchased_at,
     planId: row.plan_id,
+    cycleIndex: Number(row.cycle_index),
+  }))
+}
+
+/** Initial plan purchases (cycle 1) — used to detect inactive → active investments. */
+export async function loadAdminPlantPurchases(): Promise<
+  Array<{
+    userId: string
+    purchasedAt: string
+    cycleIndex: number
+  }>
+> {
+  const { supabase } = await getAuthenticatedUserId()
+  const { data, error } = await supabase
+    .from("plant_purchases")
+    .select("user_id, purchased_at, cycle_index")
+    .eq("cycle_index", 1)
+    .order("purchased_at", { ascending: true })
+  raiseIfError(error)
+  return (data ?? []).map((row) => ({
+    userId: String(row.user_id),
+    purchasedAt: row.purchased_at,
     cycleIndex: Number(row.cycle_index),
   }))
 }

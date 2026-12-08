@@ -79,7 +79,7 @@ export function UserPageHeader({
   return (
     <header
       className={cn(
-        "login-enter login-enter-brand relative overflow-hidden",
+        "relative overflow-hidden",
         flush
           ? null
           : "rounded-2xl bg-slate-800/60 shadow-[0_8px_20px_rgba(0,0,0,0.16)] ring-1 ring-slate-700/70",

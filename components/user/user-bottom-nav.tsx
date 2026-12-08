@@ -105,9 +105,10 @@ export function UserBottomNav() {
   const navItems = NAV_ITEMS
   const navRef = useRef<HTMLElement>(null)
   const fabRef = useRef<HTMLSpanElement>(null)
-  const [geom, setGeom] = useState({ width: 0, height: 0, cx: 0 })
+  // Seed with the phone-shell width so the cradle never flashes as a flat bar.
+  const [geom, setGeom] = useState({ width: 430, height: 72, cx: 215 })
   const { plant } = useMemberPlant()
-  const claimableCount = plant?.claimableCount ?? 0
+  const harvestClaimableCount = plant?.harvestClaimableCount ?? 0
   const remainingMs = plant?.activeSessions[0]?.remainingMs ?? 0
 
   useLayoutEffect(() => {
@@ -117,6 +118,7 @@ export function UserBottomNav() {
     const update = () => {
       const nr = nav.getBoundingClientRect()
       const fab = fabRef.current?.getBoundingClientRect()
+      if (nr.width <= 0 || nr.height <= 0) return
       setGeom({
         width: nr.width,
         height: nr.height,
@@ -134,10 +136,7 @@ export function UserBottomNav() {
     }
   }, [pathname])
 
-  const ready = geom.width > 0 && geom.height > 0
-  const cradle = ready
-    ? buildCradle(geom.width, geom.height, geom.cx, CUTOUT_R, CORNER_R)
-    : null
+  const cradle = buildCradle(geom.width, geom.height, geom.cx, CUTOUT_R, CORNER_R)
 
   return (
     <nav
@@ -145,33 +144,26 @@ export function UserBottomNav() {
       aria-label="Primary"
       className="relative z-30 shrink-0 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5"
     >
-      {cradle ? (
-        <svg
-          aria-hidden
-          className="pointer-events-none absolute inset-0"
-          width={geom.width}
-          height={geom.height}
-        >
-          <path
-            d={cradle.fill}
-            fill="rgb(2 6 23 / 0.95)"
-            fillRule="evenodd"
-          />
-          <path
-            d={cradle.top}
-            fill="none"
-            stroke="rgb(51 65 85 / 0.95)"
-            strokeWidth={1}
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
-        </svg>
-      ) : (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 border-t border-slate-800/80 bg-slate-950/95"
+      <svg
+        aria-hidden
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        viewBox={`0 0 ${geom.width} ${geom.height}`}
+        preserveAspectRatio="none"
+      >
+        <path
+          d={cradle.fill}
+          fill="rgb(2 6 23 / 0.95)"
+          fillRule="evenodd"
         />
-      )}
+        <path
+          d={cradle.top}
+          fill="none"
+          stroke="rgb(51 65 85 / 0.95)"
+          strokeWidth={1}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      </svg>
       <ul className="relative z-[1] grid grid-cols-5 items-end px-1">
         {navItems.map((item) => {
           const active = isActivePath(pathname, item.href)
@@ -188,6 +180,7 @@ export function UserBottomNav() {
                     size="lg"
                     active={active}
                     countdown={remainingMs > 0 ? formatCountdown(remainingMs) : undefined}
+                    claimableCount={harvestClaimableCount}
                     discRef={fabRef}
                     className="-mt-7"
                   />
@@ -200,41 +193,31 @@ export function UserBottomNav() {
 
           if (!Icon) return null
 
-          const showClaimBadge =
-            item.href === "/user/profile" && claimableCount > 0
-          const claimLabel =
-            claimableCount > 99 ? "99+" : String(claimableCount)
-
           return (
             <li key={item.href} className="flex justify-center">
               <Link
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                aria-label={
-                  showClaimBadge
-                    ? `Profile, ${claimableCount} claimable achievement${claimableCount === 1 ? "" : "s"}`
-                    : undefined
-                }
-                className={cn(
-                  "flex min-w-0 flex-col items-center gap-1 px-1 py-1.5 transition-colors",
-                  active
-                    ? "text-lime-300"
-                    : "text-slate-500 hover:text-slate-300",
-                )}
+                className="group flex min-w-0 flex-col items-center gap-1 px-1 py-1.5 transition-colors"
               >
                 <span className="relative inline-flex">
                   <Icon
-                    className="size-5 shrink-0"
+                    className={cn(
+                      "size-5 shrink-0 transition-colors",
+                      active
+                        ? "text-lime-300"
+                        : "text-slate-500 group-hover:text-slate-300",
+                    )}
                     strokeWidth={active ? 2.25 : 2}
                     aria-hidden
                   />
-                  {showClaimBadge ? (
-                    <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-lime-400 px-1 text-[9px] font-bold leading-none text-slate-950 ring-2 ring-slate-950">
-                      {claimLabel}
-                    </span>
-                  ) : null}
                 </span>
-                <span className="max-w-full truncate text-[10px] font-medium tracking-wide">
+                <span
+                  className={cn(
+                    "max-w-full truncate text-[10px] font-medium tracking-wide text-white",
+                    active ? "opacity-100" : "opacity-80",
+                  )}
+                >
                   {item.title}
                 </span>
               </Link>

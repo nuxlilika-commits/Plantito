@@ -10,6 +10,8 @@ export type PaymentMode = {
   accountNumber: string
   instructions: string
   status: PaymentStatus
+  sortOrder: number
+  qrImageUrl: string | null
 }
 
 export const PAYMENT_STORAGE_KEY = "pay-yaman-admin-payment-modes"
@@ -30,8 +32,10 @@ export const initialPaymentModes: PaymentMode[] = [
     kind: "gcash",
     accountName: "Plantito Ops",
     accountNumber: "0917 555 0101",
-    instructions: "Send the exact amount, then upload the receipt reference.",
+    instructions: "Send the exact amount, then upload your payment receipt.",
     status: "active",
+    sortOrder: 10,
+    qrImageUrl: null,
   },
   {
     id: "pay-maya-main",
@@ -41,6 +45,8 @@ export const initialPaymentModes: PaymentMode[] = [
     accountNumber: "0918 555 0202",
     instructions: "Use Maya Send. Keep the confirmation number handy.",
     status: "active",
+    sortOrder: 20,
+    qrImageUrl: null,
   },
   {
     id: "pay-bdo",
@@ -50,6 +56,8 @@ export const initialPaymentModes: PaymentMode[] = [
     accountNumber: "0012 3456 7890",
     instructions: "Same-bank transfers post faster. Include member username in remarks.",
     status: "active",
+    sortOrder: 30,
+    qrImageUrl: null,
   },
   {
     id: "pay-bpi",
@@ -59,6 +67,8 @@ export const initialPaymentModes: PaymentMode[] = [
     accountNumber: "9988 7766 5544",
     instructions: "Allow 1 business day for clearing on weekends.",
     status: "unavailable",
+    sortOrder: 40,
+    qrImageUrl: null,
   },
   {
     id: "pay-gotyme",
@@ -68,6 +78,8 @@ export const initialPaymentModes: PaymentMode[] = [
     accountNumber: "0917 555 0303",
     instructions: "Transfer via GoTyme. Include member username in remarks.",
     status: "active",
+    sortOrder: 50,
+    qrImageUrl: null,
   },
 ]
 
@@ -91,11 +103,22 @@ function isPaymentMode(value: unknown): value is PaymentMode {
 }
 
 function normalizeModes(modes: PaymentMode[]): PaymentMode[] {
-  return modes.map((mode) =>
-    mode.id === "pay-bpi" && mode.kind === "bank"
-      ? { ...mode, kind: "bpi" as const }
-      : mode,
-  )
+  return modes.map((mode, index) => {
+    const kind =
+      mode.id === "pay-bpi" && mode.kind === "bank"
+        ? ("bpi" as const)
+        : mode.kind
+    return {
+      ...mode,
+      kind,
+      sortOrder:
+        typeof mode.sortOrder === "number" ? mode.sortOrder : (index + 1) * 10,
+      qrImageUrl:
+        typeof mode.qrImageUrl === "string" && mode.qrImageUrl.trim()
+          ? mode.qrImageUrl
+          : null,
+    }
+  })
 }
 
 /** Raw stored modes, or null when unset / invalid. */

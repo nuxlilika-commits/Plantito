@@ -5,79 +5,30 @@ import {
 
 export type PackageStatus = "active" | "unavailable"
 
-/** Matches plant growth bands used by /user/package stage investments. */
-export type PackageGrowthStage =
-  | "seed"
-  | "sprout"
-  | "seedling"
-  | "young"
-  | "thriving"
-  | "mature"
+/** Mature plant package — one buyable plan per species. */
+export type PackageGrowthStage = "mature"
 
-/** Growth bands on /user/package stage investments (matches plant stage mins). */
+/** Single mature package band (0% → 100%). */
 export const PACKAGE_GROWTH_STAGES: {
   stage: PackageGrowthStage
   label: string
   from: number
   target: number
-  /** Full-band exp users buy when starting this stage at 0 progress into it. */
+  /** Full-cycle exp granted by the mature package. */
   exp: number
   defaultDurationMinutes: number
   defaultEarningsPercent: number
+  defaultPrice: number
 }[] = [
-  {
-    stage: "seed",
-    label: "Seed",
-    from: 0,
-    target: 10,
-    exp: 10,
-    defaultDurationMinutes: 1,
-    defaultEarningsPercent: 100,
-  },
-  {
-    stage: "sprout",
-    label: "Sprout",
-    from: 10,
-    target: 25,
-    exp: 15,
-    defaultDurationMinutes: 1,
-    defaultEarningsPercent: 100,
-  },
-  {
-    stage: "seedling",
-    label: "Seedling",
-    from: 25,
-    target: 50,
-    exp: 25,
-    defaultDurationMinutes: 1,
-    defaultEarningsPercent: 100,
-  },
-  {
-    stage: "young",
-    label: "Young plant",
-    from: 50,
-    target: 75,
-    exp: 25,
-    defaultDurationMinutes: 1,
-    defaultEarningsPercent: 100,
-  },
-  {
-    stage: "thriving",
-    label: "Thriving",
-    from: 75,
-    target: 90,
-    exp: 15,
-    defaultDurationMinutes: 1,
-    defaultEarningsPercent: 100,
-  },
   {
     stage: "mature",
     label: "Mature",
-    from: 90,
+    from: 0,
     target: 100,
-    exp: 10,
+    exp: 100,
     defaultDurationMinutes: 1,
     defaultEarningsPercent: 100,
+    defaultPrice: 500,
   },
 ]
 
@@ -86,11 +37,6 @@ export const MIN_PACKAGE_EARNINGS_PERCENT = 1
 
 /** Prior seed defaults — migrate untouched rows up to 100%. */
 const LEGACY_DEFAULT_EARNINGS: Record<PackageGrowthStage, number> = {
-  seed: 2,
-  sprout: 5,
-  seedling: 8,
-  young: 12,
-  thriving: 18,
   mature: 26,
 }
 
@@ -120,14 +66,12 @@ export function stagePriceMultiplier(unlockLevel: number) {
   return pesosPerExp(unlockLevel) / 5
 }
 
-/** Stage price = exp × pesosPerExp(unlockLevel). */
+/** Default suggested start before admin edits — always the member minimum. */
 export function priceForPackageStage(
-  stage: PackageGrowthStage,
-  unlockLevel = 1,
+  _stage: PackageGrowthStage,
+  _unlockLevel = 1,
 ) {
-  const band = PACKAGE_GROWTH_STAGES.find((entry) => entry.stage === stage)
-  const rate = pesosPerExp(unlockLevel)
-  return Math.max(rate, (band?.exp ?? 1) * rate)
+  return MIN_PACKAGE_PRICE
 }
 
 function unlockLevelForSpeciesId(speciesId: number | null | undefined) {
@@ -260,7 +204,8 @@ export const AUTO_NEW_PACKAGE_NOTES_TTL_MS = 24 * 60 * 60 * 1000
 
 export const PACKAGES_STORAGE_KEY = "pay-yaman-admin-packages"
 
-export const MIN_PACKAGE_PRICE = 49
+/** Lowest package price members can be offered. */
+export const MIN_PACKAGE_PRICE = 500
 export const MIN_PACKAGE_DURATION_MINUTES = 1
 
 /** Plant growth exp from price at a plant’s unlock level. */
@@ -282,13 +227,38 @@ export function parsePercentLabel(label: string) {
   return match ? Number(match[1]) : 0
 }
 
+const DURATION_HOUR_MINUTES = 60
+const DURATION_DAY_MINUTES = 60 * 24
+/** Display month ≈ 30 days. Storage stays in minutes. */
+const DURATION_MONTH_MINUTES = DURATION_DAY_MINUTES * 30
+
+/**
+ * Compact grow window for member/admin copy.
+ * Ladder: minutes → hours → days → months (30-day months).
+ */
 export function formatDuration(minutes: number) {
   const total = Math.max(0, Math.round(minutes))
-  if (total < 60) return `${total} min`
-  const hours = Math.floor(total / 60)
-  const mins = total % 60
-  if (mins === 0) return hours === 1 ? "1 hour" : `${hours} hours`
-  return `${hours}h ${mins}m`
+  if (total <= 0) return "0m"
+
+  if (total < DURATION_HOUR_MINUTES) return `${total}m`
+
+  if (total < DURATION_DAY_MINUTES) {
+    const hours = Math.floor(total / DURATION_HOUR_MINUTES)
+    const mins = total % DURATION_HOUR_MINUTES
+    return mins === 0 ? `${hours}h` : `${hours}h ${mins}m`
+  }
+
+  if (total < DURATION_MONTH_MINUTES) {
+    const days = Math.floor(total / DURATION_DAY_MINUTES)
+    const rem = total % DURATION_DAY_MINUTES
+    const hours = Math.floor(rem / DURATION_HOUR_MINUTES)
+    return hours === 0 ? `${days}d` : `${days}d ${hours}h`
+  }
+
+  const months = Math.floor(total / DURATION_MONTH_MINUTES)
+  const rem = total % DURATION_MONTH_MINUTES
+  const days = Math.floor(rem / DURATION_DAY_MINUTES)
+  return days === 0 ? `${months}mo` : `${months}mo ${days}d`
 }
 
 /** Each plan runs exactly one grow cycle. */
@@ -332,23 +302,27 @@ export function buildPlantStagePackage(
   speciesName: string,
   stage: PackageGrowthStage,
   overrides?: Partial<
-    Pick<WateringPackage, "durationMinutes" | "earningsPercent" | "status">
+    Pick<
+      WateringPackage,
+      "durationMinutes" | "earningsPercent" | "status" | "price"
+    >
   > & { unlockLevel?: number },
 ): WateringPackage {
   const band = getPackageStageBand(stage)!
   const unlockLevel =
     overrides?.unlockLevel ?? unlockLevelForSpeciesId(speciesId)
-  const price = priceForPackageStage(stage, unlockLevel)
+  const price =
+    overrides?.price ?? priceForPackageStage(stage, unlockLevel)
   return {
     id: plantStagePackageId(speciesId, stage),
-    name: `${speciesName} · ${band.label}`,
+    name: speciesName,
     durationMinutes:
       overrides?.durationMinutes ?? band.defaultDurationMinutes,
     price,
     growthBonus: formatGrowthBonus(band.exp),
     earningsPercent:
       overrides?.earningsPercent ?? band.defaultEarningsPercent,
-    description: `${speciesName} · ${band.label} · ${band.from}% → ${band.target}% · +${band.exp} exp.`,
+    description: `${speciesName} plant package.`,
     notes: "",
     notesExpiresAt: null,
     imageDataUrl: null,
@@ -358,7 +332,7 @@ export function buildPlantStagePackage(
   }
 }
 
-/** Full catalog: every plant × Seed→Mature stage. */
+/** Full catalog: one mature package per plant. */
 export function buildInitialPlantStagePackages(
   plants = SEED_PLANT_SPECIES,
 ): WateringPackage[] {
@@ -416,11 +390,15 @@ export function normalizeWateringPackage(value: unknown): WateringPackage | null
           )
         : growthPercentFromPrice(pkg.price, unlockLevel)
 
-  const price = growthStage
-    ? priceForPackageStage(growthStage, unlockLevel)
-    : pkg.price
+  // Keep admin-set price (never below member minimum); fall back when missing.
+  const price =
+    Number.isFinite(pkg.price) && pkg.price > 0
+      ? Math.max(MIN_PACKAGE_PRICE, pkg.price)
+      : growthStage
+        ? priceForPackageStage(growthStage, unlockLevel)
+        : MIN_PACKAGE_PRICE
   const growthBonus = growthStage
-    ? formatGrowthBonus(getPackageStageBand(growthStage)?.exp ?? 0)
+    ? formatGrowthBonus(getPackageStageBand(growthStage)?.exp ?? 100)
     : formatGrowthBonus(growthPercentFromPrice(price, unlockLevel))
 
   return expirePackageNotes({
@@ -443,7 +421,7 @@ export function normalizeWateringPackage(value: unknown): WateringPackage | null
 }
 
 /**
- * Ensure every plant has all 6 stages. Keeps admin edits; fills gaps from seed.
+ * Ensure every plant has a mature package. Keeps admin price/duration/earnings.
  */
 export function ensurePlantStageCatalog(
   packages: WateringPackage[],
@@ -470,17 +448,21 @@ export function ensurePlantStageCatalog(
         const durationMinutes = resetDurations
           ? band.defaultDurationMinutes
           : Math.max(MIN_PACKAGE_DURATION_MINUTES, existing.durationMinutes)
+        const price =
+          Number.isFinite(existing.price) && existing.price > 0
+            ? Math.max(MIN_PACKAGE_PRICE, existing.price)
+            : priceForPackageStage(band.stage, species.unlockLevel)
         const synced: WateringPackage = {
           ...existing,
           speciesId: species.id,
           growthStage: band.stage,
-          name: `${species.name} · ${band.label}`,
-          price: priceForPackageStage(band.stage, species.unlockLevel),
+          name: species.name,
+          price,
           growthBonus: formatGrowthBonus(band.exp),
           earningsPercent,
           durationMinutes,
-          description: `${species.name} · ${band.label} · ${band.from}% → ${band.target}% · +${band.exp} exp.`,
-          imageDataUrl: null,
+          description: `${species.name} plant package.`,
+          imageDataUrl: existing.imageDataUrl,
           status: "active",
         }
         if (
@@ -492,7 +474,6 @@ export function ensurePlantStageCatalog(
           existing.earningsPercent !== synced.earningsPercent ||
           existing.durationMinutes !== synced.durationMinutes ||
           existing.description !== synced.description ||
-          existing.imageDataUrl !== null ||
           existing.status !== "active"
         ) {
           changed = true
@@ -510,7 +491,7 @@ export function ensurePlantStageCatalog(
     }
   }
 
-  // Drop legacy global / orphan rows so catalog stays plant×stage only.
+  // Drop legacy non-mature / orphan rows so catalog stays one mature plan per plant.
   if (byId.size > 0) changed = true
   if (resetDurations) markDurationsResetToOneMinute()
 
@@ -562,40 +543,6 @@ function notifyPackagesUpdated() {
   }
 }
 
-/** Subscribe to admin package catalog changes (same tab + other tabs). */
-export function subscribePackagesUpdated(onUpdate: () => void) {
-  if (typeof window === "undefined") return () => {}
-
-  function onStorage(event: StorageEvent) {
-    if (event.key === PACKAGES_STORAGE_KEY) onUpdate()
-  }
-
-  window.addEventListener(PACKAGES_UPDATED_EVENT, onUpdate)
-  window.addEventListener("storage", onStorage)
-  window.addEventListener("focus", onUpdate)
-  window.addEventListener("visibilitychange", onVisibility)
-
-  function onVisibility() {
-    if (document.visibilityState === "visible") onUpdate()
-  }
-
-  let channel: BroadcastChannel | null = null
-  try {
-    channel = new BroadcastChannel(PACKAGES_BROADCAST_CHANNEL)
-    channel.onmessage = () => onUpdate()
-  } catch {
-    channel = null
-  }
-
-  return () => {
-    window.removeEventListener(PACKAGES_UPDATED_EVENT, onUpdate)
-    window.removeEventListener("storage", onStorage)
-    window.removeEventListener("focus", onUpdate)
-    window.removeEventListener("visibilitychange", onVisibility)
-    channel?.close()
-  }
-}
-
 export function savePackages(nextPackages: WateringPackage[]) {
   window.localStorage.setItem(
     PACKAGES_STORAGE_KEY,
@@ -638,7 +585,7 @@ export function getPackageTemplateForStage(
   return templates[fallbackIndex % templates.length] ?? templates[0]
 }
 
-/** Stages for one plant from the catalog (always 6 after ensure). */
+/** Mature package for one plant from the catalog. */
 export function getPlantStagePackages(
   speciesId: number,
   catalog = getPackageCatalog(),
@@ -655,6 +602,22 @@ export function getPlantStagePackages(
       )
     )
   })
+}
+
+/** Active mature package for a plant, if configured. */
+export function getMaturePackageForSpecies(
+  speciesId: number,
+  catalog = getPackageCatalog(),
+): WateringPackage | null {
+  const matureId = plantStagePackageId(speciesId, "mature")
+  return (
+    catalog.find(
+      (pkg) =>
+        pkg.status === "active" &&
+        (pkg.id === matureId ||
+          (pkg.speciesId === speciesId && pkg.growthStage === "mature")),
+    ) ?? null
+  )
 }
 
 /** Catalog members can buy — active packages from admin storage (or seed). */

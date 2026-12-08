@@ -4,11 +4,9 @@ import { useEffect, type CSSProperties, type ReactNode } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { Toaster } from "sonner"
 
+import { AdminHeader } from "@/components/admin/admin-header"
 import { AdminQueueProvider } from "@/components/admin/admin-queue-context"
-import {
-  AdminMobileNavTrigger,
-  AdminSidebar,
-} from "@/components/admin/admin-sidebar"
+import { AdminSidebar } from "@/components/admin/admin-sidebar"
 import {
   SidebarInset,
   SidebarProvider,
@@ -135,8 +133,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <TooltipProvider delayDuration={0} skipDelayDuration={0}>
             <AdminQueueProvider>
               <SidebarProvider
-                defaultOpen={false}
-                className="min-h-svh bg-slate-900 text-slate-100"
+                defaultOpen={true}
+                className="h-svh min-h-svh overflow-hidden bg-slate-900 text-slate-100"
                 style={
                   {
                     "--sidebar-width": "15rem",
@@ -146,24 +144,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 }
               >
                 <AdminSidebar />
-                <SidebarInset className="min-w-0 bg-transparent">
-                  <div className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-slate-800/80 bg-slate-900/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-slate-900/70 md:hidden">
-                    <AdminMobileNavTrigger />
-                    <nav
-                      aria-label="Breadcrumb"
-                      className="min-w-0 truncate text-xs font-medium tracking-[0.16em] text-slate-500 uppercase"
-                    >
-                      <span>Admin</span>
-                      <span
-                        className="mx-1.5 text-slate-600"
-                        aria-hidden="true"
-                      >
-                        /
-                      </span>
-                      <span className="text-slate-400">{pageLabel}</span>
-                    </nav>
+                <SidebarInset className="min-h-0 min-w-0 overflow-hidden bg-transparent">
+                  <AdminHeader pageLabel={pageLabel} />
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+                    {children}
                   </div>
-                  <div className="min-w-0 flex-1">{children}</div>
                 </SidebarInset>
                 <AdminToaster />
               </SidebarProvider>

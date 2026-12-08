@@ -4,6 +4,8 @@ type PlantitoBrandProps = {
   className?: string
   /** Larger wordmark for login / hero moments */
   size?: "sm" | "md" | "lg" | "xl"
+  /** Use deeper accents on light backgrounds */
+  tone?: "on-dark" | "on-light"
 }
 
 const sizeClass = {
@@ -17,7 +19,11 @@ const sizeClass = {
 export function PlantitoBrand({
   className,
   size = "sm",
+  tone = "on-dark",
 }: PlantitoBrandProps) {
+  const planClass = tone === "on-light" ? "text-cyan-600" : "text-cyan-300"
+  const titoClass = tone === "on-light" ? "text-lime-600" : "text-lime-400"
+
   return (
     <span
       aria-label="Plantito"
@@ -27,8 +33,8 @@ export function PlantitoBrand({
         className
       )}
     >
-      <span className="text-cyan-300">Plan</span>
-      <span className="text-lime-400">tito</span>
+      <span className={planClass}>Plan</span>
+      <span className={titoClass}>tito</span>
     </span>
   )
 }

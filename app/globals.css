@@ -284,6 +284,85 @@
   --grid-line: rgba(148, 163, 184, 0.28);
 }
 
+/*
+ * Sage Garden — light mint / plant palette (member app)
+ * Tuned for older eyes: WCAG AA+ text contrast, dark CTAs with white
+ * labels, and borders that stay visible on mint and white surfaces.
+ */
+[data-theme="sage-garden"] {
+  --brand-slate-950: #ffffff;
+  --brand-slate-900: #d2e3cc;
+  --brand-slate-800: #ffffff;
+  --brand-slate-700: #6f8a64;
+  --brand-slate-600: #58724e;
+  --brand-slate-500: #3f5638;
+  --brand-slate-400: #31452c;
+  --brand-slate-300: #283823;
+  --brand-slate-200: #1f2c1c;
+  --brand-slate-100: #172115;
+  --brand-slate-50: #10170f;
+
+  /* Primary actions: forest green + white text (≥4.5:1) */
+  --brand-lime-200: #9fbf86;
+  --brand-lime-300: #5f7f4f;
+  --brand-lime-400: #3f5f34;
+
+  --brand-cyan-100: #e3efdd;
+  --brand-cyan-200: #c5d9bc;
+  --brand-cyan-300: #4f6f41;
+  --brand-cyan-400: #35562c;
+  --brand-sky-300: #4f6f41;
+  --brand-sky-400: #35562c;
+  --brand-teal-200: #c5d9bc;
+  --brand-teal-300: #4f6f41;
+  --brand-teal-400: #35562c;
+  --brand-emerald-300: #4f6f41;
+  --brand-emerald-400: #35562c;
+
+  --background: #d2e3cc;
+  --foreground: #10170f;
+  --card: #ffffff;
+  --card-foreground: #10170f;
+  --popover: #ffffff;
+  --popover-foreground: #10170f;
+  --primary: #3f5f34;
+  --primary-foreground: #ffffff;
+  --secondary: #eaf3e6;
+  --secondary-foreground: #10170f;
+  --muted: #eaf3e6;
+  --muted-foreground: #31452c;
+  --accent: #eaf3e6;
+  --accent-foreground: #10170f;
+  --destructive: oklch(0.5 0.2 27);
+  --border: #6f8a64;
+  --input: #6f8a64;
+  --ring: #2a4622;
+  --chart-1: #3f5f34;
+  --chart-2: #35562c;
+  --chart-3: #d2e3cc;
+  --chart-4: #5f7f4f;
+  --chart-5: #9a7200;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #10170f;
+  --sidebar-primary: #3f5f34;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #eaf3e6;
+  --sidebar-accent-foreground: #10170f;
+  --sidebar-border: #6f8a64;
+  --sidebar-ring: #2a4622;
+
+  --grid-bg: #d2e3cc;
+  --grid-glow-a: rgba(63, 95, 52, 0.14);
+  --grid-glow-b: rgba(53, 86, 44, 0.08);
+  --grid-line: rgba(63, 95, 52, 0.22);
+}
+
+/* Stronger focus outlines for keyboard / low-vision use on member UI */
+[data-theme="sage-garden"] :focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+
 /* Steel Mist — cool blue-gray */
 [data-theme="steel-mist"] {
   --brand-slate-950: #dce2e7;
@@ -371,7 +450,7 @@
 .pay-yaman-grid {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  overflow: visible;
   background: var(--grid-bg);
 }
 
@@ -451,6 +530,60 @@
   animation: members-row-enter 0.32s ease-out both;
 }
 
+.plant-reorder-row {
+  position: relative;
+}
+
+.plant-reorder-row > [data-slot="table-cell"] {
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.plant-reorder-row[data-dragging="true"] > [data-slot="table-cell"] {
+  opacity: 0.55;
+  background-color: rgb(163 230 53 / 0.1);
+  box-shadow:
+    inset 0 0 0 1px rgb(163 230 53 / 0.5),
+    inset 0 1px 0 rgb(163 230 53 / 0.2);
+}
+
+.plant-reorder-active .plant-reorder-row:not([data-dragging="true"]) > [data-slot="table-cell"] {
+  background-color: rgb(15 23 42 / 0.15);
+}
+
+.plant-reorder-ghost {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.7rem 0.95rem;
+  border-radius: 0.85rem;
+  background: rgb(2 6 23 / 0.96);
+  color: rgb(248 250 252);
+  box-shadow:
+    0 0 0 1px rgb(163 230 53 / 0.45),
+    0 18px 40px rgb(0 0 0 / 0.5);
+  font: 600 0.875rem/1.2 var(--font-geist-sans), sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: left, top;
+}
+
+.plant-reorder-ghost-index {
+  color: rgb(163 230 53);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+body.plant-reorder-dragging,
+body.payment-reorder-dragging {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+body.plant-reorder-dragging *,
+body.payment-reorder-dragging * {
+  cursor: grabbing !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .login-enter,
   .login-enter-brand,
@@ -458,6 +591,10 @@
   .login-enter-footer,
   .members-row-enter {
     animation: none;
+  }
+
+  .plant-reorder-row > [data-slot="table-cell"] {
+    transition: none;
   }
 
   .login-submit {
@@ -477,6 +614,30 @@
     transition: opacity 120ms linear !important;
     filter: none !important;
   }
+}
+
+/*
+ * Member toasts: Sonner's mobile (<600px) rules stretch the toaster to full
+ * viewport width and drop translateX(-50%), which misaligns against the
+ * max-w-[430px] phone shell. Keep the toaster centered inside that frame
+ * (with 1rem side inset). Toast fills the toaster so it stays centered —
+ * absolute left+width alone will not center a narrower child.
+ */
+.user-sonner-toaster[data-sonner-toaster][data-x-position="center"] {
+  left: 50% !important;
+  right: auto !important;
+  /* 430px phone shell minus 1rem inset each side */
+  width: min(398px, calc(100vw - 2rem)) !important;
+  max-width: 398px;
+  transform: translateX(-50%) !important;
+}
+
+.user-sonner-toaster[data-sonner-toaster][data-x-position="center"]
+  [data-sonner-toast] {
+  left: 0 !important;
+  right: auto !important;
+  width: 100% !important;
+  max-width: none !important;
 }
 
 /* Admin toast enter / exit — exit must finish within Sonner's 200ms unmount */

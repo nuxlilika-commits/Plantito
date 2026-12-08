@@ -3,6 +3,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
 } from "react"
@@ -18,7 +19,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Eye,
   PieChart as PieChartIcon,
   Search,
   X,
@@ -61,13 +61,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
-import {
   Table,
   TableBody,
   TableCell,
@@ -83,9 +76,11 @@ import {
 } from "@/lib/mock/withdrawals"
 import { reviewWithdrawal } from "@/lib/supabase/data"
 
-type StatusFilter = "all" | WithdrawalStatus
+type StatusFilter = WithdrawalStatus
 
-const PAGE_SIZE = 5
+/** Matches measured desktop withdrawal row height (avatar + two text lines). */
+const ROW_HEIGHT_PX = 69
+const MIN_PAGE_SIZE = 5
 
 const pesoFormatter = new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -101,6 +96,12 @@ function formatPeso(value: number) {
 
 function formatCount(value: number) {
   return countFormatter.format(value)
+}
+
+/** Pending rows use request time; reviewed rows use approval time for admin totals. */
+function withdrawalActivityAt(withdrawal: Withdrawal) {
+  if (withdrawal.status === "pending") return withdrawal.requestedAt
+  return withdrawal.reviewedAt ?? withdrawal.requestedAt
 }
 
 function initials(name: string) {
@@ -217,283 +218,22 @@ function StatusBadge({ status }: { status: WithdrawalStatus }) {
   )
 }
 
-function WithdrawalDetail({
-  withdrawal,
-  reviewNote,
-  onReviewNoteChange,
-  onApprove,
-  onReject,
-  onClose,
-  compact = false,
-}: {
-  withdrawal: Withdrawal
-  reviewNote: string
-  onReviewNoteChange: (value: string) => void
-  onApprove: () => void
-  onReject: () => void
-  onClose: () => void
-  compact?: boolean
-}) {
-  const isPending = withdrawal.status === "pending"
-  const noteId = compact
-    ? "withdrawal-review-note-mobile"
-    : "withdrawal-review-note"
-
-  return (
-    <div className={compact ? "flex flex-col" : "flex h-full flex-col"}>
-      <div
-        className={
-          compact
-            ? "border-b border-slate-800/80 px-4 py-3"
-            : "border-b border-slate-800/80 px-5 py-5"
-        }
-      >
-        <div className="flex items-center gap-3">
-          <Avatar
-            size={compact ? "default" : "lg"}
-            className="bg-slate-900 ring-1 ring-slate-700/80"
-          >
-            <AvatarFallback className="bg-slate-900 text-sm font-medium text-cyan-300">
-              {initials(withdrawal.memberName)}
-            </AvatarFallback>
-          </Avatar>
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <h2
-                className={
-                  compact
-                    ? "truncate text-base font-semibold text-slate-50"
-                    : "truncate text-lg font-semibold text-slate-50"
-                }
-              >
-                {withdrawal.memberName}
-              </h2>
-              <StatusBadge status={withdrawal.status} />
-            </div>
-            <p className="truncate font-mono text-sm text-slate-400">
-              @{withdrawal.username}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div
-        className={
-          compact
-            ? "space-y-3 px-4 py-3"
-            : "flex-1 space-y-6 overflow-y-auto px-5 py-5"
-        }
-      >
-        <div
-          className={
-            compact ? "grid grid-cols-2 gap-2" : "grid grid-cols-2 gap-3"
-          }
-        >
-          <div
-            className={
-              compact
-                ? "rounded-lg bg-slate-900/70 px-2.5 py-2 ring-1 ring-slate-800/80"
-                : "rounded-lg bg-slate-900/70 px-3 py-3 ring-1 ring-slate-800/80"
-            }
-          >
-            <p className="text-xs text-slate-500">Amount</p>
-            <p
-              className={
-                compact
-                  ? "mt-0.5 font-mono text-sm text-slate-50 tabular-nums"
-                  : "mt-1 font-mono text-base text-slate-50 tabular-nums"
-              }
-            >
-              {formatPeso(withdrawal.amount)}
-            </p>
-          </div>
-          <div
-            className={
-              compact
-                ? "rounded-lg bg-slate-900/70 px-2.5 py-2 ring-1 ring-slate-800/80"
-                : "rounded-lg bg-slate-900/70 px-3 py-3 ring-1 ring-slate-800/80"
-            }
-          >
-            <p className="text-xs text-slate-500">Method</p>
-            <p
-              className={
-                compact
-                  ? "mt-0.5 truncate text-sm text-slate-50"
-                  : "mt-1 text-base text-slate-50"
-              }
-            >
-              {withdrawal.method}
-            </p>
-          </div>
-          <div
-            className={
-              compact
-                ? "rounded-lg bg-slate-900/70 px-2.5 py-2 ring-1 ring-slate-800/80"
-                : "rounded-lg bg-slate-900/70 px-3 py-3 ring-1 ring-slate-800/80"
-            }
-          >
-            <p className="text-xs text-slate-500">Account name</p>
-            <p
-              className={
-                compact
-                  ? "mt-0.5 truncate text-xs text-slate-200"
-                  : "mt-1 text-sm text-slate-200"
-              }
-            >
-              {withdrawal.accountName}
-            </p>
-          </div>
-          <div
-            className={
-              compact
-                ? "rounded-lg bg-slate-900/70 px-2.5 py-2 ring-1 ring-slate-800/80"
-                : "rounded-lg bg-slate-900/70 px-3 py-3 ring-1 ring-slate-800/80"
-            }
-          >
-            <p className="text-xs text-slate-500">Account number</p>
-            <p
-              className={
-                compact
-                  ? "mt-0.5 truncate font-mono text-xs text-slate-200"
-                  : "mt-1 font-mono text-sm text-slate-200"
-              }
-            >
-              {withdrawal.accountNumber}
-            </p>
-          </div>
-        </div>
-
-        <dl className={compact ? "space-y-1.5 text-sm" : "space-y-3 text-sm"}>
-          <div className="flex justify-between gap-4">
-            <dt className="text-slate-500">Withdrawal ID</dt>
-            <dd className="font-mono text-right text-slate-200">
-              {withdrawal.id}
-            </dd>
-          </div>
-          {!compact && (
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500">Member ID</dt>
-              <dd className="font-mono text-right text-slate-200">
-                {withdrawal.memberId}
-              </dd>
-            </div>
-          )}
-          <div className="flex justify-between gap-4">
-            <dt className="text-slate-500">Requested</dt>
-            <dd className="text-right text-slate-200">
-              {format(
-                parseISO(withdrawal.requestedAt),
-                compact ? "MMM d · h:mm a" : "MMM d, yyyy · h:mm a",
-              )}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-slate-500">Reviewed</dt>
-            <dd className="text-right text-slate-200">
-              {withdrawal.reviewedAt
-                ? format(
-                    parseISO(withdrawal.reviewedAt),
-                    compact ? "MMM d · h:mm a" : "MMM d, yyyy · h:mm a",
-                  )
-                : "—"}
-            </dd>
-          </div>
-          {!compact && (
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500">Status</dt>
-              <dd className="max-w-[14rem] text-right text-slate-300">
-                {statusMeta[withdrawal.status].hint}
-              </dd>
-            </div>
-          )}
-          {withdrawal.note && (
-            <div className="space-y-1.5">
-              <dt className="text-slate-500">Note</dt>
-              <dd className="rounded-lg bg-slate-900/70 px-3 py-2.5 text-slate-300 ring-1 ring-slate-800/80">
-                {withdrawal.note}
-              </dd>
-            </div>
-          )}
-        </dl>
-
-        {isPending && (
-          <div className={compact ? "space-y-1.5" : "space-y-2"}>
-            <Label
-              htmlFor={noteId}
-              className="text-xs font-medium tracking-wide text-slate-400 uppercase"
-            >
-              Review note
-            </Label>
-            <Textarea
-              id={noteId}
-              value={reviewNote}
-              onChange={(event) => onReviewNoteChange(event.target.value)}
-              placeholder="Optional note for approval or rejection"
-              className={
-                compact
-                  ? "min-h-16 border-slate-700 bg-slate-900/80 text-slate-100 placeholder:text-slate-500"
-                  : "min-h-20 border-slate-700 bg-slate-900/80 text-slate-100 placeholder:text-slate-500"
-              }
-            />
-          </div>
-        )}
-      </div>
-
-      <div
-        className={
-          compact
-            ? "space-y-2 border-t border-slate-800/80 px-4 py-3"
-            : "space-y-2 border-t border-slate-800/80 px-5 py-4"
-        }
-      >
-        {isPending ? (
-          <>
-            <Button
-              type="button"
-              className="h-9 w-full bg-lime-400 text-slate-950 hover:bg-lime-300"
-              onClick={onApprove}
-            >
-              <Check aria-hidden="true" className="size-3.5" />
-              Approve withdrawal
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-9 w-full border-rose-400/40 bg-rose-400/10 text-rose-200 hover:bg-rose-400/20 hover:text-rose-100"
-              onClick={onReject}
-            >
-              <X aria-hidden="true" className="size-3.5" />
-              Reject
-            </Button>
-          </>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            className="h-9 w-full border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
-            onClick={onClose}
-          >
-            Close
-          </Button>
-        )}
-      </div>
-    </div>
-  )
-}
-
 export default function WithdrawalPage() {
   const { withdrawals, error: queueError, refresh } = useAdminQueue()
   const [query, setQuery] = useState("")
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("pending")
   const [page, setPage] = useState(1)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [pageSize, setPageSize] = useState(MIN_PAGE_SIZE)
+  const [reviewTargetId, setReviewTargetId] = useState<string | null>(null)
   const [reviewNote, setReviewNote] = useState("")
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [rejectOpen, setRejectOpen] = useState(false)
   const [dateOpen, setDateOpen] = useState(false)
   const [isDesktopDatePicker, setIsDesktopDatePicker] = useState(false)
   const [showStatusChart, setShowStatusChart] = useState(false)
   const [isDesktop, setIsDesktop] = useState(false)
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined)
+  const tableViewportRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     const dateMedia = window.matchMedia("(min-width: 640px)")
@@ -518,8 +258,8 @@ export default function WithdrawalPage() {
     }
   }, [])
 
-  const selectedWithdrawal =
-    withdrawals.find((w) => w.id === selectedId) ?? null
+  const reviewTarget =
+    withdrawals.find((w) => w.id === reviewTargetId) ?? null
   const dateLabel = formatDateRangeLabel(dateRange)
 
   function handleDateSelect(range: DateRange | undefined) {
@@ -540,7 +280,7 @@ export default function WithdrawalPage() {
     const to = endOfDay(dateRange.to ?? dateRange.from)
 
     return withdrawals.filter((withdrawal) =>
-      isWithinInterval(parseISO(withdrawal.requestedAt), {
+      isWithinInterval(parseISO(withdrawalActivityAt(withdrawal)), {
         start: from,
         end: to,
       }),
@@ -569,45 +309,65 @@ export default function WithdrawalPage() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return inDateRange.filter((withdrawal) => {
-      if (statusFilter !== "all" && withdrawal.status !== statusFilter)
-        return false
-      if (!q) return true
-      return (
-        withdrawal.memberName.toLowerCase().includes(q) ||
-        withdrawal.username.toLowerCase().includes(q) ||
-        withdrawal.id.toLowerCase().includes(q) ||
-        withdrawal.accountName.toLowerCase().includes(q) ||
-        withdrawal.accountNumber.toLowerCase().includes(q) ||
-        withdrawal.method.toLowerCase().includes(q)
+    return inDateRange
+      .filter((withdrawal) => {
+        if (withdrawal.status !== statusFilter) return false
+        if (!q) return true
+        return (
+          withdrawal.memberName.toLowerCase().includes(q) ||
+          withdrawal.username.toLowerCase().includes(q) ||
+          withdrawal.id.toLowerCase().includes(q) ||
+          withdrawal.accountName.toLowerCase().includes(q) ||
+          withdrawal.accountNumber.toLowerCase().includes(q) ||
+          withdrawal.method.toLowerCase().includes(q)
+        )
+      })
+      .sort(
+        (a, b) =>
+          parseISO(withdrawalActivityAt(b)).getTime() -
+          parseISO(withdrawalActivityAt(a)).getTime(),
       )
-    })
   }, [inDateRange, query, statusFilter])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(Math.max(1, page), totalPages)
 
   const pageItems = useMemo(() => {
-    const start = (currentPage - 1) * PAGE_SIZE
-    return filtered.slice(start, start + PAGE_SIZE)
-  }, [filtered, currentPage])
+    const start = (currentPage - 1) * pageSize
+    return filtered.slice(start, start + pageSize)
+  }, [filtered, currentPage, pageSize])
 
   const dateKey = dateRange?.from
     ? `${dateRange.from.toISOString()}|${(dateRange.to ?? dateRange.from).toISOString()}`
     : "all"
 
-  const listKey = `${statusFilter}|${query.trim().toLowerCase()}|${dateKey}|${currentPage}`
+  const listKey = `${statusFilter}|${query.trim().toLowerCase()}|${dateKey}|${currentPage}|${pageSize}`
+  const showActions = statusFilter === "pending"
+  const tableColSpan = showActions ? 6 : 5
 
-  const statusFilters: { value: StatusFilter; label: string; count: number }[] =
-    [
-      { value: "all", label: "All", count: counts.total },
-      { value: "pending", label: "Pending", count: counts.pending },
-      { value: "approved", label: "Approved", count: counts.approved },
-      { value: "rejected", label: "Rejected", count: counts.rejected },
-    ]
+  useEffect(() => {
+    const node = tableViewportRef.current
+    if (!node || typeof ResizeObserver === "undefined") return
+
+    const updatePageSize = () => {
+      const thead = node.querySelector("thead")
+      const theadHeight = thead?.getBoundingClientRect().height ?? 40
+      const available = node.clientHeight - theadHeight
+      const next = Math.max(
+        MIN_PAGE_SIZE,
+        Math.floor(available / ROW_HEIGHT_PX),
+      )
+      setPageSize((prev) => (prev === next ? prev : next))
+    }
+
+    const observer = new ResizeObserver(updatePageSize)
+    observer.observe(node)
+    updatePageSize()
+    return () => observer.disconnect()
+  }, [])
 
   const summaryStats: {
-    key: string
+    key: StatusFilter
     label: string
     value: string
   }[] = [
@@ -621,17 +381,38 @@ export default function WithdrawalPage() {
       label: "Approved",
       value: formatCount(counts.approved),
     },
+    {
+      key: "rejected",
+      label: "Rejected",
+      value: formatCount(counts.rejected),
+    },
   ]
 
+  function openApprove(withdrawalId: string) {
+    setReviewTargetId(withdrawalId)
+    setReviewNote("")
+    setRejectOpen(false)
+    setConfirmOpen(true)
+  }
+
+  function openReject(withdrawalId: string) {
+    setReviewTargetId(withdrawalId)
+    setReviewNote("")
+    setConfirmOpen(false)
+    setRejectOpen(true)
+  }
+
+  function closeReviewDialogs() {
+    setConfirmOpen(false)
+    setRejectOpen(false)
+    setReviewTargetId(null)
+    setReviewNote("")
+  }
+
   async function handleApprove() {
-    if (!selectedWithdrawal || selectedWithdrawal.status !== "pending") return
-    const note = reviewNote.trim() || null
+    if (!reviewTarget || reviewTarget.status !== "pending") return
     try {
-      await reviewWithdrawal(
-        selectedWithdrawal.id,
-        "approved",
-        note ?? undefined,
-      )
+      await reviewWithdrawal(reviewTarget.id, "approved")
     } catch (error) {
       toast.error("Withdrawal review failed", {
         description:
@@ -640,16 +421,14 @@ export default function WithdrawalPage() {
       return
     }
     toast.success("Withdrawal approved", {
-      description: `${formatPeso(selectedWithdrawal.amount)} released to @${selectedWithdrawal.username}.`,
+      description: `${formatPeso(reviewTarget.amount)} released to @${reviewTarget.username}.`,
       className: "!bg-lime-400 !text-slate-950 !border-0 !opacity-100",
     })
-    setConfirmOpen(false)
-    setSelectedId(null)
-    setReviewNote("")
+    closeReviewDialogs()
   }
 
   async function handleReject() {
-    if (!selectedWithdrawal || selectedWithdrawal.status !== "pending") return
+    if (!reviewTarget || reviewTarget.status !== "pending") return
     const note = reviewNote.trim()
     if (!note) {
       toast.error("Add a rejection note", {
@@ -659,7 +438,7 @@ export default function WithdrawalPage() {
       return
     }
     try {
-      await reviewWithdrawal(selectedWithdrawal.id, "rejected", note)
+      await reviewWithdrawal(reviewTarget.id, "rejected", note)
     } catch (error) {
       toast.error("Withdrawal review failed", {
         description:
@@ -668,17 +447,16 @@ export default function WithdrawalPage() {
       return
     }
     toast.success("Withdrawal rejected", {
-      description: `${selectedWithdrawal.id} marked as rejected.`,
+      description: `${formatPeso(reviewTarget.amount)} for @${reviewTarget.username} marked as rejected.`,
       className: "!bg-lime-400 !text-slate-950 !border-0 !opacity-100",
     })
-    setSelectedId(null)
-    setReviewNote("")
+    closeReviewDialogs()
   }
 
   return (
-    <div className="pay-yaman-grid min-h-[100svh] text-slate-100">
-      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-8 px-3 py-10 sm:px-4 lg:px-6">
-        <div className="login-enter login-enter-brand space-y-6">
+    <div className="pay-yaman-grid flex h-full min-h-0 flex-col text-slate-100">
+      <div className="relative z-10 mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col gap-8 px-3 py-10 sm:px-4 lg:px-6">
+        <div className="login-enter login-enter-brand shrink-0 space-y-6">
           <AdminPageBanner page="withdrawal" />
           {queueError ? (
             <p className="text-sm text-rose-300" role="alert">
@@ -699,7 +477,7 @@ export default function WithdrawalPage() {
                   <p className="text-xs font-medium tracking-[0.14em] text-slate-500 uppercase">
                     Total Withdrawal
                   </p>
-                  <p className="mt-1 font-mono text-4xl font-bold tracking-tight text-emerald-400 tabular-nums sm:text-5xl">
+                  <p className="mt-1 text-4xl font-bold tracking-tight text-emerald-400 tabular-nums sm:text-5xl">
                     {formatPeso(counts.approvedVolume)}
                   </p>
                 </div>
@@ -724,13 +502,15 @@ export default function WithdrawalPage() {
               </div>
             </header>
           ) : null}
-          <Separator className="bg-slate-800/80" />
+          {!isDesktop ? (
+            <Separator className="bg-slate-800/80" />
+          ) : null}
         </div>
 
         {!isDesktop && showStatusChart && (
           <section
             aria-label="Withdrawal status chart"
-            className="login-enter login-enter-form rounded-xl bg-slate-950/55 px-4 py-5 ring-1 ring-slate-800/80 backdrop-blur-sm"
+            className="login-enter login-enter-form shrink-0 rounded-xl bg-slate-950/55 px-4 py-5 ring-1 ring-slate-800/80 backdrop-blur-sm"
           >
             <WithdrawalChart
               total={counts.total}
@@ -741,26 +521,37 @@ export default function WithdrawalPage() {
           </section>
         )}
 
+        <div className="flex min-h-0 flex-1 flex-col">
         <section
           aria-label="Withdrawal requests"
-          className="login-enter login-enter-footer overflow-hidden rounded-xl bg-slate-950/55 ring-1 ring-slate-800/80 backdrop-blur-sm"
+          className="login-enter login-enter-footer flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-slate-950/55 ring-1 ring-slate-800/80 backdrop-blur-sm"
         >
-          {isDesktop && (
-            <div
-              aria-label="Withdrawal summary"
-              className="grid grid-cols-4 gap-3 border-b border-slate-800/80 p-4"
-            >
-              {summaryStats.map((stat) => (
-                <StatCard
-                  key={stat.key}
-                  value={stat.value}
-                  label={stat.label}
-                  split="50/50"
-                />
-              ))}
+          <div
+            role="tablist"
+            aria-label="Filter by status"
+            className={
+              isDesktop
+                ? "grid shrink-0 grid-cols-5 gap-3 border-b border-slate-800/80 p-4"
+                : "grid shrink-0 grid-cols-3 gap-3 border-b border-slate-800/80 p-4"
+            }
+          >
+            {summaryStats.map((stat) => (
+              <StatCard
+                key={stat.key}
+                value={stat.value}
+                label={stat.label}
+                split="50/50"
+                selected={statusFilter === stat.key}
+                onClick={() => {
+                  setStatusFilter(stat.key)
+                  setPage(1)
+                }}
+              />
+            ))}
+            {isDesktop ? (
               <div className="col-span-2 min-w-0 rounded-xl bg-slate-950/55 text-slate-100 ring-1 ring-slate-800/80">
                 <div className="flex min-h-20 items-center justify-between gap-4 px-4 sm:px-5">
-                  <p className="mt-1 min-w-0 whitespace-nowrap font-mono text-4xl font-bold tracking-tight text-emerald-400 tabular-nums sm:text-5xl">
+                  <p className="mt-1 min-w-0 whitespace-nowrap text-4xl font-bold tracking-tight text-emerald-400 tabular-nums sm:text-5xl">
                     {formatPeso(counts.approvedVolume)}
                   </p>
                   <p className="shrink-0 text-right text-xs font-medium tracking-[0.14em] text-emerald-400/80 uppercase sm:text-slate-500">
@@ -768,58 +559,100 @@ export default function WithdrawalPage() {
                   </p>
                 </div>
               </div>
-            </div>
-          )}
+            ) : null}
+          </div>
 
-          <div className="flex flex-col gap-4 border-b border-slate-800/80 px-4 py-4 sm:px-5">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex w-full items-center gap-2 lg:max-w-xl">
-                <div className="relative min-w-0 flex-1">
-                  <Search
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-500"
-                  />
-                  <Input
-                    value={query}
-                    onChange={(event) => {
-                      setQuery(event.target.value)
-                      setPage(1)
-                    }}
-                    placeholder="Search member, account, or withdrawal ID"
-                    className="h-9 border-slate-700 bg-slate-900/60 pr-3 pl-9 text-slate-100 placeholder:text-slate-500 focus-visible:border-slate-700 focus-visible:ring-0"
-                    aria-label="Search withdrawals"
-                  />
-                </div>
+          <div className="flex shrink-0 flex-col gap-4 border-b border-slate-800/80 px-4 py-4 sm:px-5">
+            <div className="flex w-full items-center gap-2 lg:max-w-xl">
+              <div className="relative min-w-0 flex-1">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-500"
+                />
+                <Input
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value)
+                    setPage(1)
+                  }}
+                  placeholder="Search member, account, or withdrawal ID"
+                  className="h-9 border-slate-700 bg-slate-900/60 pr-3 pl-9 text-slate-100 placeholder:text-slate-500 focus-visible:border-slate-700 focus-visible:ring-0"
+                  aria-label="Search withdrawals"
+                />
+              </div>
 
-                {isDesktopDatePicker ? (
-                  <Popover open={dateOpen} onOpenChange={setDateOpen}>
-                    <PopoverTrigger asChild>
-                      <DateFilterTrigger dateLabel={dateLabel} />
-                    </PopoverTrigger>
-                    <PopoverContent
-                      align="start"
-                      side="bottom"
-                      sideOffset={8}
-                      className="w-auto border-0 bg-slate-950 p-0 text-slate-100 shadow-xl ring-1 ring-slate-700/80"
-                    >
-                      <PopoverHeader className="border-b border-slate-800 px-3 py-2.5">
-                        <PopoverTitle className="text-sm text-slate-100">
+              {isDesktopDatePicker ? (
+                <Popover open={dateOpen} onOpenChange={setDateOpen}>
+                  <PopoverTrigger asChild>
+                    <DateFilterTrigger dateLabel={dateLabel} />
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    side="bottom"
+                    sideOffset={8}
+                    className="w-auto border-0 bg-slate-950 p-0 text-slate-100 shadow-xl ring-1 ring-slate-700/80"
+                  >
+                    <PopoverHeader className="border-b border-slate-800 px-3 py-2.5">
+                      <PopoverTitle className="text-sm text-slate-100">
+                        Date range
+                      </PopoverTitle>
+                      <PopoverDescription className="text-xs text-slate-400">
+                        Pending by request date; reviewed by approval date.
+                      </PopoverDescription>
+                    </PopoverHeader>
+                    <DateRangeCalendar
+                      dateRange={dateRange}
+                      onSelect={handleDateSelect}
+                    />
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-800 px-3 py-2.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                        onClick={handleDateReset}
+                      >
+                        All time
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="bg-lime-400 text-slate-950 hover:bg-lime-300"
+                        onClick={() => setDateOpen(false)}
+                      >
+                        Apply
+                      </Button>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              ) : (
+                <>
+                  <DateFilterTrigger
+                    dateLabel={dateLabel}
+                    onClick={() => setDateOpen(true)}
+                  />
+                  <Drawer open={dateOpen} onOpenChange={setDateOpen}>
+                    <DrawerContent className="border-slate-800 bg-slate-950 text-slate-100">
+                      <DrawerHeader className="border-b border-slate-800 text-left">
+                        <DrawerTitle className="text-slate-100">
                           Date range
-                        </PopoverTitle>
-                        <PopoverDescription className="text-xs text-slate-400">
-                          Filter withdrawals by requested date.
-                        </PopoverDescription>
-                      </PopoverHeader>
-                      <DateRangeCalendar
-                        dateRange={dateRange}
-                        onSelect={handleDateSelect}
-                      />
-                      <div className="flex items-center justify-between gap-2 border-t border-slate-800 px-3 py-2.5">
+                        </DrawerTitle>
+                        <DrawerDescription className="text-slate-400">
+                          Pending by request date; reviewed by approval date.
+                        </DrawerDescription>
+                      </DrawerHeader>
+                      <div className="flex justify-center overflow-y-auto px-2">
+                        <DateRangeCalendar
+                          dateRange={dateRange}
+                          onSelect={handleDateSelect}
+                        />
+                      </div>
+                      <DrawerFooter className="flex-row border-t border-slate-800">
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                          className="flex-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
                           onClick={handleDateReset}
                         >
                           All time
@@ -827,127 +660,47 @@ export default function WithdrawalPage() {
                         <Button
                           type="button"
                           size="sm"
-                          className="bg-lime-400 text-slate-950 hover:bg-lime-300"
+                          className="flex-1 bg-lime-400 text-slate-950 hover:bg-lime-300"
                           onClick={() => setDateOpen(false)}
                         >
                           Apply
                         </Button>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
-                ) : (
-                  <>
-                    <DateFilterTrigger
-                      dateLabel={dateLabel}
-                      onClick={() => setDateOpen(true)}
-                    />
-                    <Drawer open={dateOpen} onOpenChange={setDateOpen}>
-                      <DrawerContent className="border-slate-800 bg-slate-950 text-slate-100">
-                        <DrawerHeader className="border-b border-slate-800 text-left">
-                          <DrawerTitle className="text-slate-100">
-                            Date range
-                          </DrawerTitle>
-                          <DrawerDescription className="text-slate-400">
-                            Filter withdrawals by requested date.
-                          </DrawerDescription>
-                        </DrawerHeader>
-                        <div className="flex justify-center overflow-y-auto px-2">
-                          <DateRangeCalendar
-                            dateRange={dateRange}
-                            onSelect={handleDateSelect}
-                          />
-                        </div>
-                        <DrawerFooter className="flex-row border-t border-slate-800">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="flex-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-                            onClick={handleDateReset}
-                          >
-                            All time
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="flex-1 bg-lime-400 text-slate-950 hover:bg-lime-300"
-                            onClick={() => setDateOpen(false)}
-                          >
-                            Apply
-                          </Button>
-                        </DrawerFooter>
-                      </DrawerContent>
-                    </Drawer>
-                  </>
-                )}
-              </div>
-
-              <div
-                role="tablist"
-                aria-label="Filter by status"
-                className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:justify-end"
-              >
-                {statusFilters.map((filter) => {
-                  const isSelected = statusFilter === filter.value
-                  return (
-                    <button
-                      key={filter.value}
-                      type="button"
-                      role="tab"
-                      aria-selected={isSelected}
-                      onClick={() => {
-                        setStatusFilter(filter.value)
-                        setPage(1)
-                      }}
-                      className={
-                        isSelected
-                          ? "inline-flex items-center gap-1.5 rounded-md bg-cyan-400/15 px-2.5 py-1.5 text-sm font-medium text-cyan-200 ring-1 ring-cyan-400/35 transition-colors"
-                          : "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-400 ring-1 ring-transparent transition-colors hover:bg-slate-900/80 hover:text-slate-200"
-                      }
-                    >
-                      {filter.label}
-                      <span
-                        className={
-                          isSelected
-                            ? "font-mono text-xs text-cyan-300/80 tabular-nums"
-                            : "font-mono text-xs text-slate-500 tabular-nums"
-                        }
-                      >
-                        {formatCount(filter.count)}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
+                      </DrawerFooter>
+                    </DrawerContent>
+                  </Drawer>
+                </>
+              )}
             </div>
           </div>
 
-          <div className="h-[23.5rem] lg:h-[28.5rem]">
+          <div ref={tableViewportRef} className="min-h-0 flex-1 overflow-hidden">
             <Table>
               <TableHeader>
                 <TableRow className="border-slate-800/80 hover:bg-transparent">
-                  <TableHead className="px-4 text-slate-400 sm:px-5">
+                  <TableHead className="h-10 px-4 text-slate-400 sm:px-5">
                     Member
                   </TableHead>
-                  <TableHead className="text-slate-400">Amount</TableHead>
-                  <TableHead className="hidden text-slate-400 md:table-cell">
+                  <TableHead className="h-10 text-slate-400">Amount</TableHead>
+                  <TableHead className="hidden h-10 text-slate-400 md:table-cell">
                     Method
                   </TableHead>
-                  <TableHead className="hidden text-slate-400 lg:table-cell">
-                    Requested
+                  <TableHead className="hidden h-10 text-slate-400 lg:table-cell">
+                    Date
                   </TableHead>
-                  <TableHead className="text-slate-400">Status</TableHead>
-                  <TableHead className="w-12 px-4 text-right text-slate-400 sm:px-5">
-                    <span className="sr-only">View</span>
-                  </TableHead>
+                  <TableHead className="h-10 text-slate-400">Status</TableHead>
+                  {showActions ? (
+                    <TableHead className="h-10 px-4 text-right text-slate-400 sm:px-5">
+                      Actions
+                    </TableHead>
+                  ) : null}
                 </TableRow>
               </TableHeader>
               <TableBody key={listKey}>
                 {pageItems.length === 0 ? (
                   <TableRow className="members-row-enter border-0 hover:bg-transparent">
                     <TableCell
-                      colSpan={6}
-                      className="h-[20.5rem] px-4 text-center align-middle text-sm text-slate-500 sm:px-5 lg:h-[25.5rem]"
+                      colSpan={tableColSpan}
+                      className="h-[20rem] px-4 text-center align-middle text-sm text-slate-500 sm:px-5"
                     >
                       No withdrawals match this search.
                     </TableCell>
@@ -960,15 +713,18 @@ export default function WithdrawalPage() {
                         className="members-row-enter border-slate-800/80 hover:bg-slate-900/40"
                         style={{ animationDelay: `${index * 45}ms` }}
                       >
-                        <TableCell className="h-[4.1rem] px-4 py-3 sm:px-5 lg:h-[5.1rem] lg:py-5">
-                          <div className="flex items-center gap-3">
-                            <Avatar className="bg-slate-900 ring-1 ring-slate-700/80">
-                              <AvatarFallback className="bg-slate-900 text-xs font-medium text-cyan-300">
+                        <TableCell className="h-[69px] px-4 py-2 sm:px-5">
+                          <div className="flex items-center gap-2.5">
+                            <Avatar
+                              size="sm"
+                              className="bg-slate-900 ring-1 ring-slate-700/80"
+                            >
+                              <AvatarFallback className="bg-slate-900 text-[10px] font-medium text-cyan-300">
                                 {initials(withdrawal.memberName)}
                               </AvatarFallback>
                             </Avatar>
                             <div className="min-w-0">
-                              <p className="truncate font-medium text-slate-50">
+                              <p className="truncate text-sm font-medium text-slate-50">
                                 {withdrawal.memberName}
                               </p>
                               <p className="truncate text-xs text-slate-500">
@@ -981,40 +737,61 @@ export default function WithdrawalPage() {
                             </div>
                           </div>
                         </TableCell>
-                        <TableCell className="font-mono text-sm text-slate-100 tabular-nums">
+                        <TableCell className="py-2 text-sm text-slate-100 tabular-nums">
                           {formatPeso(withdrawal.amount)}
                         </TableCell>
-                        <TableCell className="hidden text-sm text-slate-300 md:table-cell">
+                        <TableCell className="hidden py-2 text-sm text-slate-300 md:table-cell">
                           {withdrawal.method}
                         </TableCell>
-                        <TableCell className="hidden text-sm text-slate-300 lg:table-cell">
+                        <TableCell className="hidden py-2 text-sm text-slate-300 lg:table-cell">
                           {format(
-                            parseISO(withdrawal.requestedAt),
+                            parseISO(withdrawalActivityAt(withdrawal)),
                             "MMM d · h:mm a",
                           )}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="py-2">
                           <StatusBadge status={withdrawal.status} />
                         </TableCell>
-                        <TableCell className="px-4 text-right sm:px-5">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`View ${withdrawal.memberName}`}
-                            className="text-slate-400 hover:bg-transparent hover:text-slate-100"
-                            onClick={() => {
-                              setSelectedId(withdrawal.id)
-                              setReviewNote("")
-                            }}
-                          >
-                            <Eye aria-hidden="true" className="size-4" />
-                          </Button>
-                        </TableCell>
+                        {showActions ? (
+                          <TableCell className="px-4 py-2 text-right sm:px-5">
+                            <div
+                              className="inline-flex items-center justify-end overflow-hidden rounded-md ring-1 ring-slate-700/70"
+                              onClick={(event) => event.stopPropagation()}
+                              onKeyDown={(event) => event.stopPropagation()}
+                            >
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Reject ${withdrawal.memberName}`}
+                                className="h-7 gap-1 rounded-none border-0 bg-slate-900/80 px-2 text-xs font-medium text-slate-300 shadow-none hover:bg-slate-800 hover:text-slate-100 sm:px-2.5"
+                                onClick={() => openReject(withdrawal.id)}
+                              >
+                                <X aria-hidden="true" className="size-3.5" />
+                                <span className="hidden sm:inline">Reject</span>
+                              </Button>
+                              <span
+                                aria-hidden="true"
+                                className="h-7 w-px shrink-0 bg-slate-700/80"
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Approve ${withdrawal.memberName}`}
+                                className="h-7 gap-1 rounded-none border-0 bg-lime-400 px-2 text-xs font-medium text-slate-950 shadow-none hover:bg-lime-300 hover:text-slate-950 sm:px-2.5"
+                                onClick={() => openApprove(withdrawal.id)}
+                              >
+                                <Check aria-hidden="true" className="size-3.5" />
+                                <span className="hidden sm:inline">Approve</span>
+                              </Button>
+                            </div>
+                          </TableCell>
+                        ) : null}
                       </TableRow>
                     ))}
                     {Array.from(
-                      { length: PAGE_SIZE - pageItems.length },
+                      { length: Math.max(0, pageSize - pageItems.length) },
                       (_, index) => (
                         <TableRow
                           key={`spacer-${index}`}
@@ -1022,8 +799,8 @@ export default function WithdrawalPage() {
                           className="border-slate-800/80 hover:bg-transparent"
                         >
                           <TableCell
-                            colSpan={6}
-                            className="h-[4.1rem] px-4 py-3 sm:px-5 lg:h-[5.1rem] lg:py-5"
+                            colSpan={tableColSpan}
+                            className="h-[69px] px-4 py-2 sm:px-5"
                           />
                         </TableRow>
                       ),
@@ -1033,157 +810,85 @@ export default function WithdrawalPage() {
               </TableBody>
             </Table>
           </div>
-
-          <div className="flex flex-col gap-3 border-t border-slate-800/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <p className="text-xs text-slate-500 tabular-nums">
-              Page {currentPage} of {totalPages} · {PAGE_SIZE} per page
-            </p>
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={currentPage <= 1 || filtered.length === 0}
-                aria-label="Previous page"
-                className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40"
-                onClick={() => setPage(Math.max(1, currentPage - 1))}
-              >
-                <ChevronLeft aria-hidden="true" className="size-3.5" />
-                Prev
-              </Button>
-              {Array.from({ length: totalPages }, (_, index) => {
-                const pageNumber = index + 1
-                const isActive = pageNumber === currentPage
-                return (
-                  <Button
-                    key={pageNumber}
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    disabled={filtered.length === 0}
-                    aria-label={`Page ${pageNumber}`}
-                    aria-current={isActive ? "page" : undefined}
-                    className={
-                      isActive
-                        ? "border-cyan-400/40 bg-cyan-400/15 text-cyan-200 hover:bg-cyan-400/20 hover:text-cyan-100"
-                        : "border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
-                    }
-                    onClick={() => setPage(pageNumber)}
-                  >
-                    {pageNumber}
-                  </Button>
-                )
-              })}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={currentPage >= totalPages || filtered.length === 0}
-                aria-label="Next page"
-                className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40"
-                onClick={() =>
-                  setPage(Math.min(totalPages, currentPage + 1))
-                }
-              >
-                Next
-                <ChevronRight aria-hidden="true" className="size-3.5" />
-              </Button>
-            </div>
-          </div>
         </section>
+
+        <nav
+          aria-label="Withdrawal pages"
+          className="mt-3 flex shrink-0 flex-col gap-3 pb-2 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="text-xs text-slate-500 tabular-nums">
+            Page {currentPage} of {totalPages} · {pageSize} per page
+          </p>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage <= 1 || filtered.length === 0}
+              aria-label="Previous page"
+              className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40"
+              onClick={() => setPage(Math.max(1, currentPage - 1))}
+            >
+              <ChevronLeft aria-hidden="true" className="size-3.5" />
+              Prev
+            </Button>
+            {Array.from({ length: totalPages }, (_, index) => {
+              const pageNumber = index + 1
+              const isActive = pageNumber === currentPage
+              return (
+                <Button
+                  key={pageNumber}
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  disabled={filtered.length === 0}
+                  aria-label={`Page ${pageNumber}`}
+                  aria-current={isActive ? "page" : undefined}
+                  className={
+                    isActive
+                      ? "border-cyan-400/40 bg-cyan-400/15 text-cyan-200 hover:bg-cyan-400/20 hover:text-cyan-100"
+                      : "border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                  }
+                  onClick={() => setPage(pageNumber)}
+                >
+                  {pageNumber}
+                </Button>
+              )
+            })}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage >= totalPages || filtered.length === 0}
+              aria-label="Next page"
+              className="border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40"
+              onClick={() =>
+                setPage(Math.min(totalPages, currentPage + 1))
+              }
+            >
+              Next
+              <ChevronRight aria-hidden="true" className="size-3.5" />
+            </Button>
+          </div>
+        </nav>
+        </div>
       </div>
 
-      {isDesktop ? (
-        <Sheet
-          open={selectedWithdrawal !== null}
-          onOpenChange={(open) => {
-            if (!open) {
-              setSelectedId(null)
-              setReviewNote("")
-            }
-          }}
-        >
-          <SheetContent
-            side="right"
-            showCloseButton={false}
-            className="w-full gap-0 border-l border-slate-800 bg-slate-950 p-0 text-slate-100 sm:max-w-md"
-          >
-            <SheetHeader className="sr-only">
-              <SheetTitle>
-                {selectedWithdrawal
-                  ? `Withdrawal ${selectedWithdrawal.id}`
-                  : "Withdrawal details"}
-              </SheetTitle>
-              <SheetDescription>
-                Review withdrawal amount, payout account, and approval status.
-              </SheetDescription>
-            </SheetHeader>
-            {selectedWithdrawal && (
-              <WithdrawalDetail
-                withdrawal={selectedWithdrawal}
-                reviewNote={reviewNote}
-                onReviewNoteChange={setReviewNote}
-                onApprove={() => setConfirmOpen(true)}
-                onReject={handleReject}
-                onClose={() => {
-                  setSelectedId(null)
-                  setReviewNote("")
-                  setConfirmOpen(false)
-                }}
-              />
-            )}
-          </SheetContent>
-        </Sheet>
-      ) : (
-        <Drawer
-          open={selectedWithdrawal !== null}
-          onOpenChange={(open) => {
-            if (!open) {
-              setSelectedId(null)
-              setReviewNote("")
-              setConfirmOpen(false)
-            }
-          }}
-        >
-          <DrawerContent className="border-slate-800 bg-slate-950 text-slate-100">
-            <DrawerHeader className="sr-only">
-              <DrawerTitle>
-                {selectedWithdrawal
-                  ? `Withdrawal ${selectedWithdrawal.id}`
-                  : "Withdrawal details"}
-              </DrawerTitle>
-              <DrawerDescription>
-                Review withdrawal amount, payout account, and approval status.
-              </DrawerDescription>
-            </DrawerHeader>
-            {selectedWithdrawal && (
-              <WithdrawalDetail
-                withdrawal={selectedWithdrawal}
-                reviewNote={reviewNote}
-                onReviewNoteChange={setReviewNote}
-                onApprove={() => setConfirmOpen(true)}
-                onReject={handleReject}
-                onClose={() => {
-                  setSelectedId(null)
-                  setReviewNote("")
-                  setConfirmOpen(false)
-                }}
-                compact
-              />
-            )}
-          </DrawerContent>
-        </Drawer>
-      )}
-
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <AlertDialog
+        open={confirmOpen}
+        onOpenChange={(open) => {
+          if (!open) closeReviewDialogs()
+          else setConfirmOpen(true)
+        }}
+      >
         <AlertDialogContent className="z-[60] border-0 bg-slate-950 text-slate-100 ring-1 ring-slate-700 sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-slate-50">
               Approve withdrawal?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-slate-400">
-              {selectedWithdrawal
-                ? `Release ${formatPeso(selectedWithdrawal.amount)} to @${selectedWithdrawal.username} via ${selectedWithdrawal.method}. This cannot be undone.`
+              {reviewTarget
+                ? `Release ${formatPeso(reviewTarget.amount)} to @${reviewTarget.username} via ${reviewTarget.method}. This cannot be undone.`
                 : "Release this withdrawal to the member."}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1196,6 +901,53 @@ export default function WithdrawalPage() {
               onClick={handleApprove}
             >
               Approve withdrawal
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={rejectOpen}
+        onOpenChange={(open) => {
+          if (!open) closeReviewDialogs()
+          else setRejectOpen(true)
+        }}
+      >
+        <AlertDialogContent className="z-[60] border-0 bg-slate-950 text-slate-100 ring-1 ring-slate-700 sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-slate-50">
+              Reject withdrawal?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-400">
+              {reviewTarget
+                ? `Mark ${formatPeso(reviewTarget.amount)} for @${reviewTarget.username} as rejected. Add a note explaining why.`
+                : "Add a note explaining why this withdrawal could not be processed."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2 px-6 pb-2">
+            <Label htmlFor="withdrawal-reject-note" className="text-slate-300">
+              Rejection note
+            </Label>
+            <Textarea
+              id="withdrawal-reject-note"
+              value={reviewNote}
+              onChange={(event) => setReviewNote(event.target.value)}
+              placeholder="Explain why this withdrawal could not be processed"
+              className="min-h-24 border-slate-700 bg-slate-900/80 text-slate-100 placeholder:text-slate-500 focus-visible:border-slate-600 focus-visible:ring-0"
+            />
+          </div>
+          <AlertDialogFooter className="border-slate-800 bg-slate-900/60">
+            <AlertDialogCancel className="border-slate-700 bg-transparent text-slate-300 hover:bg-slate-800 hover:text-slate-100">
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-rose-500 text-white hover:bg-rose-400"
+              onClick={(event) => {
+                event.preventDefault()
+                void handleReject()
+              }}
+            >
+              Reject withdrawal
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

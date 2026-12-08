@@ -21,7 +21,7 @@ const chartConfig = {
     color: "#fcd34d",
   },
   confirmed: {
-    label: "Confirmed",
+    label: "Approved",
     color: "#bef264",
   },
   rejected: {
@@ -93,7 +93,7 @@ export function DepositChart({
             dataKey="value"
             position="top"
             offset={8}
-            className="fill-slate-100 font-mono text-xs tabular-nums"
+            className="fill-slate-100 text-xs tabular-nums"
           />
         </Bar>
       </BarChart>

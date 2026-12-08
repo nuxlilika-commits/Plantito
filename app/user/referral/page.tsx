@@ -5,19 +5,10 @@ import { Check, Copy, Link2, LoaderCircle, Share2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { useMemberQuery } from "@/hooks/use-member-query"
-import { claimReferralReward, loadReferralSummary } from "@/lib/supabase/data"
-import { REFERRAL_MILESTONES, REFERRAL_MIN_DEPOSIT } from "@/lib/referral-rewards"
+import { claimReferralCommission, loadReferralSummary } from "@/lib/supabase/data"
 
 const pesoFormatter = new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -37,7 +28,7 @@ async function copyText(value: string) {
 export default function ReferralPage() {
   const { data: summary, error } = useMemberQuery(loadReferralSummary)
   const [copied, setCopied] = useState<"code" | "link" | null>(null)
-  const [claimingMilestone, setClaimingMilestone] = useState<number | null>(null)
+  const [claimingLevel, setClaimingLevel] = useState<number | null>(null)
 
   useEffect(() => {
     if (!copied) return
@@ -50,9 +41,23 @@ export default function ReferralPage() {
   const code = summary.username.toUpperCase()
   const link = new URL("/user/auth/register", window.location.origin)
   link.searchParams.set("ref", summary.username)
-  const milestones = REFERRAL_MILESTONES.map(tier => ({ ...tier, unlocked: summary.qualifyingCount >= tier.people }))
-  const rewards = milestones.reduce((total, tier) => total + (tier.unlocked ? tier.reward : 0), 0)
-  const claimedMilestones = summary.claimedMilestones ?? []
+  const commissionLevels = Array.from({ length: 10 }, (_, index) => {
+    const level = index + 1
+    return summary.commissionLevels?.find(row => row.level === level) ?? {
+      level,
+      rate: level === 1 ? 10 : 1,
+      claimableAmount: 0,
+      claimedAmount: 0,
+    }
+  })
+
+  // Highlight the highest referral level the user is "at":
+  // 1) prefer the highest level they can claim right now
+  // 2) otherwise fall back to the highest already-claimed level.
+  const highlightLevel =
+    commissionLevels.some((row) => row.claimableAmount > 0)
+      ? Math.max(...commissionLevels.filter((row) => row.claimableAmount > 0).map((row) => row.level))
+      : Math.max(...commissionLevels.filter((row) => row.claimedAmount > 0).map((row) => row.level), 0)
 
   async function onCopyCode() {
     const ok = await copyText(code)
@@ -99,25 +104,31 @@ export default function ReferralPage() {
     }
   }
 
-  async function onClaimMilestone(people: number) {
-    if (claimingMilestone !== null) return
-    setClaimingMilestone(people)
+  async function onClaimLevel(level: number) {
+    if (claimingLevel !== null) return
+    setClaimingLevel(level)
     try {
-      const amount = await claimReferralReward(people)
-      toast.success(`${pesoFormatter.format(amount)} added to your deposit balance`)
+      const amount = await claimReferralCommission(level)
+      toast.success(
+        `${pesoFormatter.format(amount)} added to your deposit balance`,
+      )
     } catch (claimError) {
       const message =
-        claimError instanceof Error ? claimError.message : "Could not claim reward"
+        claimError instanceof Error
+          ? claimError.message
+          : "Could not claim commission"
       if (
         message.includes("Could not find the function") ||
-        message.includes("user_claim_referral_reward")
+        message.includes("user_claim_referral_commission")
       ) {
-        toast.error("Referral reward claiming is not installed yet. Run the latest database migration.")
+        toast.error(
+          "Referral commissions are not installed yet. Run the latest database migration.",
+        )
       } else {
         toast.error(message)
       }
     } finally {
-      setClaimingMilestone(null)
+      setClaimingLevel(null)
     }
   }
 
@@ -136,7 +147,7 @@ export default function ReferralPage() {
     >
       <section
         aria-label="Invite code"
-        className="login-enter space-y-4 rounded-2xl bg-gradient-to-br from-cyan-400/15 via-slate-800/40 to-lime-400/10 px-4 py-5 ring-1 ring-cyan-300/20"
+        className="space-y-4 rounded-2xl bg-gradient-to-br from-cyan-400/15 via-slate-800/40 to-lime-400/10 px-4 py-5 ring-1 ring-cyan-300/20"
       >
         <div className="space-y-1">
           <p className="text-[11px] font-medium tracking-[0.16em] text-slate-400 uppercase">
@@ -193,112 +204,88 @@ export default function ReferralPage() {
         </div>
       </section>
 
-      <section
-        aria-label="Referral stats"
-        className="login-enter login-enter-form grid grid-cols-3 gap-2.5"
-      >
-        <div className="rounded-2xl bg-slate-800/45 px-3 py-3.5 ring-1 ring-slate-700/50">
-          <p className="text-[10px] font-medium tracking-[0.14em] text-slate-500 uppercase">
-            Invited
-          </p>
-          <p className="mt-1.5 font-mono text-xl font-semibold tabular-nums text-slate-50">
-            {summary.invitedCount}
-          </p>
-        </div>
-        <div className="rounded-2xl bg-slate-800/45 px-3 py-3.5 ring-1 ring-slate-700/50">
-          <p className="text-[10px] font-medium tracking-[0.14em] text-slate-500 uppercase">
-            Qualified
-          </p>
-          <p className="mt-1.5 font-mono text-xl font-semibold tabular-nums text-cyan-300">
-            {summary.qualifyingCount}
-          </p>
-        </div>
-        <div className="rounded-2xl bg-slate-800/45 px-3 py-3.5 ring-1 ring-lime-400/15">
-          <p className="text-[10px] font-medium tracking-[0.14em] text-slate-500 uppercase">
-            Rewards
-          </p>
-          <p className="mt-1.5 font-mono text-xl font-semibold tabular-nums text-lime-300">
-            {pesoFormatter.format(rewards)}
-          </p>
-        </div>
-      </section>
-
-      <section aria-label="Referral rewards" className="login-enter space-y-3">
-        <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-slate-100">
-              Referral rewards
-            </h2>
-            <p className="text-xs text-slate-500">
-              {summary.qualifyingCount} qualified
-            </p>
-          </div>
-          <p className="text-xs leading-relaxed text-slate-500">
-            Each invitee needs a deposit of at least{" "}
-            {pesoFormatter.format(REFERRAL_MIN_DEPOSIT)} to count. Higher
-            deposits still count as one person. Claimed rewards go to your
-            deposit balance and can only be used to purchase packages.
+      <section aria-label="Referral rewards" className="space-y-3">
+        <div className="space-y-1.5">
+          <h2 className="text-base font-semibold text-slate-100">
+            Referral rewards
+          </h2>
+          <p className="text-sm leading-relaxed text-slate-400">
+            Earn a share when friends join and buy their first package. Claims
+            go to your deposit balance for packages only.
           </p>
         </div>
 
-        <div className="overflow-hidden rounded-2xl bg-slate-800/50 ring-1 ring-slate-700/60">
-          <Table>
-            <TableHeader>
-              <TableRow className="border-slate-700/70 hover:bg-transparent">
-                <TableHead className="px-3.5 text-slate-400 sm:px-4">
-                  People
-                </TableHead>
-                <TableHead className="px-3.5 text-right text-slate-400 sm:px-4">
-                  Claim
-                </TableHead>
-                <TableHead className="px-3.5 text-right text-slate-400 sm:px-4">
-                  Status
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {milestones.map((tier) => (
-                <TableRow
-                  key={tier.people}
-                  className="border-slate-800/80 hover:bg-slate-900/40"
-                >
-                  <TableCell className="px-3.5 py-3 font-medium text-slate-100 sm:px-4">
-                    {tier.people}{" "}
-                    <span className="font-normal text-slate-500">
-                      {tier.people === 1 ? "person" : "people"}
-                    </span>
-                  </TableCell>
-                  <TableCell className="px-3.5 py-3 text-right font-mono tabular-nums text-lime-300 sm:px-4">
-                    {pesoFormatter.format(tier.reward)}
-                  </TableCell>
-                  <TableCell className="px-3.5 py-3 text-right sm:px-4">
-                    {claimedMilestones.includes(tier.people) ? (
-                      <span className="inline-flex rounded-full bg-lime-400/10 px-2 py-0.5 text-[10px] font-medium text-lime-300 ring-1 ring-lime-400/25">
-                        Claimed
-                      </span>
-                    ) : tier.unlocked ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={claimingMilestone !== null}
-                        onClick={() => onClaimMilestone(tier.people)}
-                        className="h-7 rounded-full bg-lime-400 px-2.5 text-[10px] font-medium text-slate-950 hover:bg-lime-300"
-                      >
-                        {claimingMilestone === tier.people ? (
-                          <LoaderCircle className="size-3 animate-spin" aria-hidden />
-                        ) : null}
-                        Claim
-                      </Button>
-                    ) : (
-                      <span className="inline-flex rounded-full bg-slate-950/50 px-2 py-0.5 text-[10px] font-medium text-slate-500 ring-1 ring-slate-700/70">
-                        Locked
-                      </span>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+        <div className="overflow-hidden rounded-lg ring-1 ring-slate-800/80">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-900/80 text-left text-xs text-slate-500">
+              <tr>
+                <th className="px-3 py-2 font-medium">Level</th>
+                <th className="px-3 py-2 font-medium">Rate</th>
+                <th className="px-3 py-2 text-right font-medium">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80">
+              {commissionLevels.map((level) => {
+                const canClaim = level.claimableAmount > 0
+                const amount = canClaim
+                  ? level.claimableAmount
+                  : level.claimedAmount
+                const isHighlighted = highlightLevel > 0 && level.level === highlightLevel
+                return (
+                  <tr
+                    key={level.level}
+                    className={
+                      isHighlighted
+                        ? "bg-lime-400/15"
+                        : "bg-slate-950/40"
+                    }
+                  >
+                    <td
+                      className={`px-3 py-2 ${
+                        isHighlighted ? "font-semibold text-lime-100" : "text-slate-200"
+                      }`}
+                    >
+                      {level.level === 1 ? "Direct" : level.level}
+                    </td>
+                    <td
+                      className={`px-3 py-2 tabular-nums ${
+                        isHighlighted ? "text-lime-100" : "text-slate-300"
+                      }`}
+                    >
+                      {level.rate}%
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      {canClaim ? (
+                        <button
+                          type="button"
+                          disabled={claimingLevel !== null}
+                          onClick={() => onClaimLevel(level.level)}
+                          aria-label={`Claim ${pesoFormatter.format(level.claimableAmount)} for level ${level.level}`}
+                          className="inline-flex items-center justify-end gap-1.5 rounded-md bg-lime-400 px-2.5 py-1 text-sm font-semibold text-slate-950 tabular-nums transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {claimingLevel === level.level ? (
+                            <LoaderCircle
+                              className="size-3.5 animate-spin"
+                              aria-hidden
+                            />
+                          ) : null}
+                          Claim {pesoFormatter.format(amount)}
+                        </button>
+                      ) : (
+                        <span
+                          className={`tabular-nums ${
+                            amount > 0 ? "text-slate-100" : "text-slate-600"
+                          }`}
+                        >
+                          {pesoFormatter.format(amount)}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       </section>
     </UserPageFrame>

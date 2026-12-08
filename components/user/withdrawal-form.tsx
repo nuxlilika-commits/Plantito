@@ -8,7 +8,7 @@ import {
   type FormEvent,
 } from "react"
 import { useRouter } from "next/navigation"
-import { Check, Info, Plus, WalletCards } from "lucide-react"
+import { Check, Info, Loader2, Plus, WalletCards } from "lucide-react"
 import { toast } from "sonner"
 
 import { PaymentModeIcon } from "@/components/payment-mode-icon"
@@ -25,9 +25,12 @@ import {
   addUserPayoutMethod,
   loadWithdrawalSchedule,
   loadUserPayoutMethods,
+  loadWalletRequestGate,
   requestWithdrawal,
+  type WalletRequestGate,
   type WithdrawalSchedule,
 } from "@/lib/supabase/data"
+import { formatWalletGateMessage } from "@/lib/wallet-request-gate"
 import { cn } from "cn"
 import { useMemberStatus } from "@/components/user/member-status-context"
 
@@ -97,6 +100,7 @@ export function WithdrawalForm() {
     date: string
     weekday: string
   } | null>(null)
+  const [requestGate, setRequestGate] = useState<WalletRequestGate | null>(null)
 
   useEffect(() => {
     const updateDate = () => setManilaToday(getManilaDateAndWeekday(new Date()))
@@ -142,20 +146,56 @@ export function WithdrawalForm() {
     }
   }, [])
 
+  const refreshGate = useCallback(async () => {
+    try {
+      setRequestGate(await loadWalletRequestGate("withdrawal"))
+    } catch {
+      setRequestGate(null)
+    }
+  }, [])
+
   useEffect(() => {
     void Promise.resolve().then(refreshEwallets)
     void Promise.resolve().then(refreshSchedule)
+    void Promise.resolve().then(refreshGate)
     window.addEventListener("focus", refreshEwallets)
     window.addEventListener("focus", refreshSchedule)
+    window.addEventListener("focus", refreshGate)
     window.addEventListener(APP_DATA_UPDATED_EVENT, refreshEwallets)
     window.addEventListener(APP_DATA_UPDATED_EVENT, refreshSchedule)
+    window.addEventListener(APP_DATA_UPDATED_EVENT, refreshGate)
     return () => {
       window.removeEventListener("focus", refreshEwallets)
       window.removeEventListener("focus", refreshSchedule)
+      window.removeEventListener("focus", refreshGate)
       window.removeEventListener(APP_DATA_UPDATED_EVENT, refreshEwallets)
       window.removeEventListener(APP_DATA_UPDATED_EVENT, refreshSchedule)
+      window.removeEventListener(APP_DATA_UPDATED_EVENT, refreshGate)
     }
-  }, [refreshEwallets, refreshSchedule])
+  }, [refreshEwallets, refreshSchedule, refreshGate])
+
+  useEffect(() => {
+    if (!requestGate || requestGate.secondsRemaining <= 0) return
+    const timer = window.setInterval(() => {
+      setRequestGate((current) => {
+        if (!current || current.secondsRemaining <= 1) {
+          return current
+            ? {
+                ...current,
+                secondsRemaining: 0,
+                canSubmit: current.pendingCount < current.maxPending,
+              }
+            : current
+        }
+        return {
+          ...current,
+          secondsRemaining: current.secondsRemaining - 1,
+          canSubmit: false,
+        }
+      })
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [requestGate?.secondsRemaining])
 
   const selected = useMemo(
     () => ewallets.find((item) => item.id === ewalletId) ?? null,
@@ -175,8 +215,11 @@ export function WithdrawalForm() {
   const parsed = Number(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const exceeds = validAmount && parsed > available
+  const gateMessage = requestGate ? formatWalletGateMessage(requestGate) : null
+  const gateAllowsSubmit = requestGate?.canSubmit !== false
   const canSubmit =
     canPerformActions &&
+    gateAllowsSubmit &&
     isAvailableToday &&
     validAmount &&
     !busy &&
@@ -247,11 +290,13 @@ export function WithdrawalForm() {
           error instanceof Error ? error.message : "Please try again.",
       })
       void refreshEwallets()
+      void refreshGate()
       return
     } finally {
       setBusy(false)
     }
 
+    void refreshGate()
     toast.success("Withdrawal requested", {
       description: `${pesoFormatter.format(parsed)} to ${selected.name} (${formatAccountNumber(selected.accountNumber)}). Held from earnings until approved.`,
     })
@@ -261,9 +306,19 @@ export function WithdrawalForm() {
 
   if (scheduleLoading || !manilaToday) {
     return (
-      <p className="rounded-xl bg-slate-900/45 px-4 py-5 text-center text-sm text-slate-400 ring-1 ring-slate-800/80">
-        Checking withdrawal availability…
-      </p>
+      <div
+        className="flex items-center justify-center gap-3 rounded-xl bg-slate-800/90 px-4 py-6 text-center ring-1 ring-lime-400/25"
+        role="status"
+        aria-live="polite"
+      >
+        <Loader2
+          className="size-5 shrink-0 animate-spin text-lime-300"
+          aria-hidden="true"
+        />
+        <p className="text-sm font-medium text-slate-50">
+          Checking withdrawal availability…
+        </p>
+      </div>
     )
   }
 
@@ -309,14 +364,27 @@ export function WithdrawalForm() {
           </div>
         </section>
       ) : null}
+      {gateMessage ? (
+        <p
+          className="rounded-xl bg-amber-400/10 px-3 py-2.5 text-sm text-amber-100 ring-1 ring-amber-400/25"
+          role="status"
+        >
+          {gateMessage}
+        </p>
+      ) : null}
       <div
         className={cn(
           "space-y-5",
-          !isAvailableToday && "opacity-50",
+          (!isAvailableToday || !gateAllowsSubmit) && "opacity-50",
         )}
       >
       <fieldset
-        disabled={!canPerformActions || !isAvailableToday || scheduleLoading}
+        disabled={
+          !canPerformActions ||
+          !isAvailableToday ||
+          !gateAllowsSubmit ||
+          scheduleLoading
+        }
         className="min-w-0 space-y-5 border-0 p-0"
       >
         {walletError || methodsError ? (
@@ -328,12 +396,12 @@ export function WithdrawalForm() {
 
       <section
         aria-label="Withdrawable earnings"
-        className="login-enter overflow-hidden rounded-2xl bg-gradient-to-br from-lime-400/20 via-slate-800/80 to-slate-900/90 p-4 ring-1 ring-lime-400/20"
+        className="overflow-hidden rounded-2xl bg-gradient-to-br from-lime-400/20 via-slate-800/80 to-slate-900/90 p-4 ring-1 ring-lime-400/20"
       >
         <p className="text-[11px] font-medium tracking-[0.16em] text-lime-300/90 uppercase">
           Available to withdraw
         </p>
-        <p className="mt-2 font-mono text-[2rem] font-semibold leading-none tracking-tight text-slate-50 tabular-nums">
+        <p className="mt-2 text-[2rem] font-semibold leading-none tracking-tight text-slate-50 tabular-nums">
           {pesoFormatter.format(available)}
         </p>
         <p className="mt-2 text-xs leading-relaxed text-slate-400">
@@ -341,7 +409,7 @@ export function WithdrawalForm() {
         </p>
       </section>
 
-      <section className="login-enter space-y-3 rounded-2xl bg-slate-800/45 p-4 ring-1 ring-slate-700/50">
+      <section className="space-y-3 rounded-2xl bg-slate-800/45 p-4 ring-1 ring-slate-700/50">
         <div className="flex items-end justify-between gap-3">
           <Label htmlFor="withdraw-amount" className="text-sm text-slate-200">
             Amount
@@ -372,7 +440,7 @@ export function WithdrawalForm() {
             aria-invalid={exceeds || undefined}
             onChange={(event) => setAmount(event.target.value)}
             className={cn(
-              "h-12 border-slate-700 bg-slate-950/55 pl-8 font-mono text-lg tabular-nums text-slate-50 placeholder:text-slate-600 focus-visible:border-slate-600 focus-visible:ring-0",
+              "h-12 border-slate-700 bg-slate-950/55 pl-8 text-lg tabular-nums text-slate-50 placeholder:text-slate-600 focus-visible:border-slate-600 focus-visible:ring-0",
               exceeds && "border-rose-400/70 focus-visible:border-rose-400/70",
             )}
           />
@@ -400,7 +468,7 @@ export function WithdrawalForm() {
         )}
       </section>
 
-      <section className="login-enter space-y-3 rounded-2xl bg-slate-800/45 p-4 ring-1 ring-slate-700/50">
+      <section className="space-y-3 rounded-2xl bg-slate-800/45 p-4 ring-1 ring-slate-700/50">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-sm font-medium text-slate-200">Select Wallet</p>
@@ -553,7 +621,7 @@ export function WithdrawalForm() {
         )}
       </section>
 
-      <div className="login-enter flex gap-2.5 rounded-xl bg-slate-900/45 px-3.5 py-3 text-xs leading-relaxed text-slate-400 ring-1 ring-slate-800/80">
+      <div className="flex gap-2.5 rounded-xl bg-slate-900/45 px-3.5 py-3 text-xs leading-relaxed text-slate-400 ring-1 ring-slate-800/80">
         <Info className="mt-0.5 size-3.5 shrink-0 text-cyan-300/90" aria-hidden />
         <p>
           Earnings are held when you submit. Funds release to your e-wallet after
@@ -562,9 +630,9 @@ export function WithdrawalForm() {
       </div>
 
       {selected && validAmount && !exceeds ? (
-        <p className="login-enter text-center text-xs text-slate-500">
+        <p className="text-center text-xs text-slate-500">
           Sending{" "}
-          <span className="font-mono text-slate-300">
+          <span className="tabular-nums text-slate-300">
             {pesoFormatter.format(parsed)}
           </span>{" "}
           to {selected.name}
@@ -574,7 +642,7 @@ export function WithdrawalForm() {
       <Button
         type="submit"
         disabled={!canSubmit}
-        className="login-enter h-12 w-full bg-lime-400 text-base font-semibold text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
+        className="h-12 w-full bg-lime-400 text-base font-semibold text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
       >
         {busy ? "Submitting…" : "Request withdrawal"}
       </Button>

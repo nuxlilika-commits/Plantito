@@ -287,14 +287,23 @@ export default function UserLoginPage() {
           </form>
         </div>
 
-        <footer className="login-enter login-enter-footer mt-6 text-center text-sm text-slate-500">
-          New here?{" "}
-          <Link
-            href="/user/auth/register"
-            className="font-medium text-cyan-300 transition-colors hover:text-cyan-200"
+        <footer className="login-enter login-enter-footer mt-6 space-y-4 text-center text-sm text-slate-500">
+          <p>
+            New here?{" "}
+            <Link
+              href="/user/auth/register"
+              className="font-medium text-cyan-300 transition-colors hover:text-cyan-200"
+            >
+              Create an account
+            </Link>
+          </p>
+          <Button
+            asChild
+            variant="outline"
+            className="h-11 w-full rounded-lg border-slate-600 bg-transparent text-slate-200 hover:bg-slate-900 hover:text-white"
           >
-            Create an account
-          </Link>
+            <Link href="/">Back to landing page</Link>
+          </Button>
         </footer>
       </div>
     </main>

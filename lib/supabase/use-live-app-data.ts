@@ -86,11 +86,6 @@ export function useLiveAppData(enabled: boolean) {
           },
           notify,
         )
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "user_achievements" },
-          notify,
-        )
       channel.subscribe()
     } catch {
       // BroadcastChannel remains active when Supabase configuration is unavailable.

@@ -1,3 +1,5 @@
+import { REFERRAL_MIN_DEPOSIT } from "@/lib/referral-rewards"
+
 export type MemberStatus = "inactive" | "active" | "suspended"
 
 /** Logged-in demo member — Maria Santos (matches wallet + admin catalog). */
@@ -11,12 +13,25 @@ export type Member = {
   phone: string
   status: MemberStatus
   balance: number
+  /** Wallet deposit credits available for packages. */
+  depositBalance: number
+  /** Wallet earnings available for withdrawal. */
+  earningsBalance: number
   totalDeposits: number
   packagesBought: number
   joinedAt: string
   lastActiveAt: string
   referrer: string | null
+  /** Direct invitees who signed up with this member's code. */
+  invitedCount: number
+  /** Invitees who deposited ≥ referral minimum. */
+  qualifyingCount: number
 }
+
+type MemberSeed = Omit<
+  Member,
+  "invitedCount" | "qualifyingCount" | "depositBalance" | "earningsBalance"
+>
 
 export type MemberCatalogStats = {
   total: number
@@ -34,7 +49,7 @@ export const MEMBER_CATALOG_STATS: MemberCatalogStats = {
 }
 
 /** Named seed rows aligned with the deposits mock. */
-const seedMembers: Member[] = [
+const seedMembers: MemberSeed[] = [
   {
     id: "mbr-10482",
     name: "Maria Santos",
@@ -240,7 +255,7 @@ function padDate(year: number, month: number, day: number) {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
 }
 
-function buildGeneratedMembers(): Member[] {
+function buildGeneratedMembers(): MemberSeed[] {
   const seedCounts = seedMembers.reduce(
     (acc, member) => {
       acc[member.status] += 1
@@ -255,7 +270,7 @@ function buildGeneratedMembers(): Member[] {
     suspended: MEMBER_CATALOG_STATS.suspended - seedCounts.suspended,
   }
 
-  const generated: Member[] = []
+  const generated: MemberSeed[] = []
   let seq = 0
 
   for (const status of ["active", "inactive", "suspended"] as const) {
@@ -314,6 +329,30 @@ function buildGeneratedMembers(): Member[] {
   return generated
 }
 
+function withMemberDerivedFields(members: MemberSeed[]): Member[] {
+  const inviteesByReferrer = new Map<string, MemberSeed[]>()
+  for (const member of members) {
+    if (!member.referrer) continue
+    const list = inviteesByReferrer.get(member.referrer)
+    if (list) list.push(member)
+    else inviteesByReferrer.set(member.referrer, [member])
+  }
+
+  return members.map((member) => {
+    const invitees = inviteesByReferrer.get(member.username) ?? []
+    const earningsBalance = Math.floor(member.balance * 0.35)
+    return {
+      ...member,
+      depositBalance: Math.max(0, member.balance - earningsBalance),
+      earningsBalance,
+      invitedCount: invitees.length,
+      qualifyingCount: invitees.filter(
+        (invitee) => invitee.totalDeposits >= REFERRAL_MIN_DEPOSIT,
+      ).length,
+    }
+  })
+}
+
 function countMemberStats(members: Member[]): MemberCatalogStats {
   return members.reduce(
     (acc, member) => {
@@ -345,7 +384,10 @@ function assertCatalogStats(stats: MemberCatalogStats) {
   }
 }
 
-export const mockMembers: Member[] = [...seedMembers, ...buildGeneratedMembers()].sort(
+export const mockMembers: Member[] = withMemberDerivedFields([
+  ...seedMembers,
+  ...buildGeneratedMembers(),
+]).sort(
   (a, b) => new Date(b.joinedAt).getTime() - new Date(a.joinedAt).getTime(),
 )
 

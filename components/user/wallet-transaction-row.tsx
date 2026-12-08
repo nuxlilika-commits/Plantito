@@ -1,10 +1,16 @@
 "use client"
 
 import { format, parseISO } from "date-fns"
-import { ArrowDownLeft, ArrowUpRight, Sparkles } from "lucide-react"
+import {
+  BanknoteArrowDown,
+  BanknoteArrowUp,
+  PhilippinePeso,
+  Sprout,
+  type LucideIcon,
+} from "lucide-react"
 
 import { cn } from "cn"
-import type { WalletActivity } from "@/lib/mock/wallet"
+import type { WalletActivity, WalletActivityKind } from "@/lib/mock/wallet"
 
 const signedPesoFormatter = new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -24,47 +30,61 @@ function amountClass(item: WalletActivity) {
   return "text-slate-50"
 }
 
+const activityVisual: Record<
+  WalletActivityKind,
+  { Icon: LucideIcon; tone: string }
+> = {
+  earning: {
+    Icon: PhilippinePeso,
+    tone: "bg-lime-400/15 text-lime-300",
+  },
+  deposit: {
+    Icon: BanknoteArrowDown,
+    tone: "bg-lime-400/15 text-lime-300",
+  },
+  package: {
+    Icon: Sprout,
+    tone: "bg-cyan-400/15 text-cyan-300",
+  },
+  withdrawal: {
+    Icon: BanknoteArrowUp,
+    tone: "bg-lime-400/15 text-lime-300",
+  },
+}
+
 export function WalletTransactionRow({
   item,
   hidden = false,
+  embedded = false,
+  onSelect,
 }: {
   item: WalletActivity
   hidden?: boolean
+  /** Flat row for lists inside a shared card. */
+  embedded?: boolean
+  onSelect?: (item: WalletActivity) => void
 }) {
-  const incoming = item.amount > 0
-  const isEarning = item.kind === "earning"
-  const Icon = isEarning ? Sparkles : incoming ? ArrowDownLeft : ArrowUpRight
+  const { Icon, tone } = activityVisual[item.kind]
+  const clickable = typeof onSelect === "function"
 
-  return (
-    <li className="flex items-center gap-3 rounded-2xl bg-slate-800/70 px-3.5 py-3 shadow-[0_8px_20px_rgba(0,0,0,0.16)] ring-1 ring-slate-700/60">
+  const content = (
+    <>
       <span
         className={cn(
           "flex size-11 shrink-0 items-center justify-center rounded-full",
-          isEarning
-            ? "bg-amber-400/15 text-amber-300"
-            : incoming
-              ? "bg-lime-400/15 text-lime-300"
-              : "bg-slate-800 text-slate-200"
+          tone,
         )}
         aria-hidden
       >
         <Icon className="size-5" strokeWidth={2.25} />
       </span>
 
-      <div className="min-w-0 flex-1 space-y-0.5">
+      <div className="min-w-0 flex-1 space-y-0.5 text-left">
         <p className="truncate text-sm font-semibold text-slate-100">
           {item.label}
         </p>
         <p className="truncate text-xs text-slate-500">
           {format(parseISO(item.at), "d MMMM yyyy")}
-          {isEarning ? (
-            <>
-              <span className="mx-1.5 text-slate-700" aria-hidden>
-                ·
-              </span>
-              Earnings
-            </>
-          ) : null}
           {item.status === "pending" ? (
             <>
               <span className="mx-1.5 text-slate-700" aria-hidden>
@@ -84,19 +104,40 @@ export function WalletTransactionRow({
         </p>
       </div>
 
-      <div className="shrink-0 space-y-0.5 text-right">
-        <p
+      <p
+        className={cn(
+          "shrink-0 text-sm font-semibold tabular-nums",
+          amountClass(item),
+        )}
+      >
+        {hidden ? "••••" : formatSignedPeso(item.amount)}
+      </p>
+    </>
+  )
+
+  return (
+    <li
+      className={cn(
+        embedded
+          ? null
+          : "rounded-2xl bg-slate-800/70 shadow-[0_8px_20px_rgba(0,0,0,0.16)] ring-1 ring-slate-700/60",
+      )}
+    >
+      {clickable ? (
+        <button
+          type="button"
+          onClick={() => onSelect(item)}
           className={cn(
-            "font-mono text-sm font-semibold tabular-nums",
-            amountClass(item)
+            "flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors",
+            "hover:bg-slate-800/70 active:bg-slate-800/90",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-lime-400/40",
           )}
         >
-          {hidden ? "••••" : formatSignedPeso(item.amount)}
-        </p>
-        <p className="font-mono text-xs tabular-nums text-slate-500">
-          {hidden ? "••••" : formatSignedPeso(item.fee ?? 0)}
-        </p>
-      </div>
+          {content}
+        </button>
+      ) : (
+        <div className="flex items-center gap-3 px-3.5 py-3">{content}</div>
+      )}
     </li>
   )
 }

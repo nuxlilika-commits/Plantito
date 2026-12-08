@@ -93,7 +93,7 @@ export function WithdrawalChart({
             dataKey="value"
             position="top"
             offset={8}
-            className="fill-slate-100 font-mono text-xs tabular-nums"
+            className="fill-slate-100 text-xs tabular-nums"
           />
         </Bar>
       </BarChart>

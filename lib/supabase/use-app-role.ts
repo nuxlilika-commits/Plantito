@@ -14,6 +14,13 @@ export type AppRoleState =
   | { status: "signed-in"; role: AppRole }
   | { status: "error"; message: string }
 
+function isDeletedAuthUserError(error: unknown) {
+  return (
+    error instanceof Error &&
+    error.message.toLowerCase().includes("user from sub claim in jwt does not exist")
+  )
+}
+
 export function useAppRole() {
   const [state, setState] = useState<AppRoleState>({ status: "checking" })
 
@@ -28,6 +35,24 @@ export function useAppRole() {
         setState(role ? { status: "signed-in", role } : { status: "signed-out" })
       } catch (error) {
         if (!active || id !== checkId) return
+        if (isDeletedAuthUserError(error)) {
+          try {
+            const { error: signOutError } =
+              await getSupabaseBrowserClient().auth.signOut({ scope: "local" })
+            if (signOutError) throw signOutError
+            return
+          } catch (signOutError) {
+            if (!active || id !== checkId) return
+            setState({
+              status: "error",
+              message:
+                signOutError instanceof Error
+                  ? signOutError.message
+                  : "Unable to clear the deleted account's session.",
+            })
+            return
+          }
+        }
         setState({
           status: "error",
           message:

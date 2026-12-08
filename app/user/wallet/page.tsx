@@ -7,14 +7,8 @@ import {
   BanknoteArrowUp,
   Eye,
   EyeOff,
-  Info,
 } from "lucide-react"
 
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { WalletTransactionRow } from "@/components/user/wallet-transaction-row"
@@ -26,6 +20,13 @@ const pesoFormatter = new Intl.NumberFormat("en-PH", {
   currency: "PHP",
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
+})
+
+const pesoWholeFormatter = new Intl.NumberFormat("en-PH", {
+  style: "currency",
+  currency: "PHP",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
 })
 
 function splitBalance(value: number) {
@@ -52,7 +53,7 @@ const walletActions = [
 export default function WalletPage() {
   const { wallet, loading, error } = useWalletState()
   const { canPerformActions } = useMemberStatus()
-  const [hidden, setHidden] = useState(false)
+  const [creditsHidden, setCreditsHidden] = useState(false)
 
   if (loading) {
     return (
@@ -89,87 +90,56 @@ export default function WalletPage() {
       header={<UserPageHeader hideAvatar flush showBottomRule />}
     >
       <section
-        aria-label="Deposit balance"
-        className="login-enter login-enter-form relative shrink-0 overflow-hidden rounded-[2rem] bg-gradient-to-br from-cyan-400 via-teal-400 to-lime-400 px-4 py-12 text-slate-950 shadow-[0_24px_48px_rgba(34,211,238,0.18)]"
+        aria-label="Credits"
+        className="relative shrink-0 overflow-hidden rounded-[2rem] bg-gradient-to-br from-cyan-400 via-teal-400 to-lime-400 px-4 py-12 text-slate-950 shadow-[0_24px_48px_rgba(34,211,238,0.18)]"
       >
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(255,255,255,0.35),transparent_55%)]"
         />
 
-        <div className="relative z-10 space-y-3 text-center">
-          <div className="flex items-center justify-center gap-2">
-            <p className="text-sm font-medium text-slate-950/70">
-              Deposit balance
-            </p>
-            <button
-              type="button"
-              aria-label={hidden ? "Show balances" : "Hide balances"}
-              aria-pressed={hidden}
-              className="inline-flex size-8 items-center justify-center rounded-full text-slate-950/70 transition-colors hover:bg-black/10 hover:text-slate-950"
-              onClick={() => setHidden((value) => !value)}
-            >
-              {hidden ? (
-                <EyeOff className="size-4" aria-hidden />
-              ) : (
-                <Eye className="size-4" aria-hidden />
-              )}
-            </button>
-          </div>
+        <div className="absolute left-3.5 top-3.5 z-10 flex items-center gap-2">
+          <p className="text-sm font-medium text-slate-950/70">Credits</p>
+          <button
+            type="button"
+            aria-label={creditsHidden ? "Show credits" : "Hide credits"}
+            aria-pressed={creditsHidden}
+            className="inline-flex size-8 items-center justify-center rounded-full text-slate-950/70 transition-colors hover:bg-black/10 hover:text-slate-950"
+            onClick={() => setCreditsHidden((value) => !value)}
+          >
+            {creditsHidden ? (
+              <EyeOff className="size-4" aria-hidden />
+            ) : (
+              <Eye className="size-4" aria-hidden />
+            )}
+          </button>
+        </div>
+
+        <div className="relative z-10 flex min-h-[7.5rem] items-center justify-center">
           <p
             aria-label={
-              hidden
-                ? "Deposit balance hidden"
-                : pesoFormatter.format(wallet.deposit)
+              creditsHidden
+                ? "Credits hidden"
+                : pesoWholeFormatter.format(wallet.deposit)
             }
             className="flex min-w-0 items-baseline justify-center font-semibold tracking-tight tabular-nums"
           >
-            {hidden ? (
+            {creditsHidden ? (
               <span className="text-6xl leading-none text-slate-950">
                 ••••••
               </span>
             ) : (
-              <>
-                <span className="text-6xl leading-none text-slate-950">
-                  ₱{depositParts.whole}
-                </span>
-                <span className="text-3xl leading-none text-slate-950/55">
-                  .{depositParts.fraction}
-                </span>
-              </>
+              <span className="text-6xl leading-none text-slate-950">
+                {depositParts.whole}
+              </span>
             )}
           </p>
         </div>
-
-        <Popover>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              aria-label="Deposit balance info"
-              className="absolute right-3.5 bottom-3.5 z-10 inline-flex size-8 items-center justify-center rounded-full text-slate-950/65 transition-colors hover:bg-black/10 hover:text-slate-950"
-            >
-              <Info className="size-4" aria-hidden />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent
-            align="end"
-            side="bottom"
-            sideOffset={10}
-            collisionPadding={12}
-            className="w-64 border-0 bg-slate-950 p-3 text-slate-100 shadow-xl ring-1 ring-slate-700"
-          >
-            <p className="text-sm font-medium text-slate-50">Deposit balance</p>
-            <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              Used to buy watering packages. This balance is only usable on the
-              Packages page.
-            </p>
-          </PopoverContent>
-        </Popover>
       </section>
 
       <section
         aria-label="Wallet actions"
-        className="login-enter grid grid-cols-2 gap-3"
+        className="grid grid-cols-2 gap-3"
       >
         {walletActions.map((action) => {
           const Icon = action.icon
@@ -202,7 +172,7 @@ export default function WalletPage() {
 
       <section
         aria-label="Earnings"
-        className="login-enter flex items-center justify-between gap-3 rounded-2xl bg-slate-800/55 px-4 py-3.5 ring-1 ring-slate-700/55"
+        className="flex items-center justify-between gap-3 rounded-2xl bg-slate-800/55 px-4 py-3.5 ring-1 ring-slate-700/55"
       >
         <div className="min-w-0">
           <p className="text-[11px] font-medium tracking-[0.14em] text-slate-500 uppercase">
@@ -213,14 +183,10 @@ export default function WalletPage() {
           </p>
         </div>
         <p
-          aria-label={
-            hidden ? "Earnings hidden" : pesoFormatter.format(wallet.earnings)
-          }
-          className="shrink-0 font-mono text-lg font-semibold tabular-nums tracking-tight text-lime-300"
+          aria-label={pesoFormatter.format(wallet.earnings)}
+          className="shrink-0 text-lg font-semibold tabular-nums tracking-tight text-lime-300"
         >
-          {hidden
-            ? "••••"
-            : `₱${earningsParts.whole}.${earningsParts.fraction}`}
+          {`₱${earningsParts.whole}.${earningsParts.fraction}`}
         </p>
       </section>
 
@@ -247,12 +213,12 @@ export default function WalletPage() {
             </p>
           </div>
         ) : (
-          <ul className="space-y-2.5">
+          <ul className="overflow-hidden rounded-2xl bg-slate-800/55">
             {recent.map((item) => (
               <WalletTransactionRow
                 key={item.id}
                 item={item}
-                hidden={hidden}
+                embedded
               />
             ))}
           </ul>

@@ -12,8 +12,6 @@ import {
   isWithinInterval,
   parseISO,
   startOfDay,
-  startOfMonth,
-  startOfWeek,
   subDays,
 } from "date-fns"
 import {
@@ -22,18 +20,16 @@ import {
   BadgeCheck,
   CalendarDays,
   ChevronDown,
-  Info,
   PhilippinePeso,
-  ShoppingBag,
   Users,
   type LucideIcon,
 } from "lucide-react"
 import { type DateRange } from "react-day-picker"
+import Link from "next/link"
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts"
 import { cn } from "cn"
-import { AdminPageBanner } from "@/components/admin/admin-page-banner"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import { Separator } from "@/components/ui/separator"
 import { Calendar } from "@/components/ui/calendar"
 import {
   Card,
@@ -48,8 +44,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import {
-  ChartLegend,
-  ChartLegendContent,
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
@@ -65,11 +59,6 @@ import {
 } from "@/components/ui/popover"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
-import {
   type Deposit,
 } from "@/lib/mock/deposits"
 import type { Member } from "@/lib/mock/members"
@@ -77,27 +66,33 @@ import type { Withdrawal } from "@/lib/mock/withdrawals"
 import {
   APP_DATA_UPDATED_EVENT,
   loadAdminMembers,
-  loadAdminPlantSales,
+  loadAdminPlantPurchases,
   loadDepositRequests,
   loadWithdrawalRequests,
 } from "@/lib/supabase/data"
 
-type ChartPeriod = "daily" | "weekly" | "monthly"
-type ChartMetric = "deposits" | "sales" | "registered"
+type ChartMetric = "deposits" | "withdrawals" | "active" | "registered"
 
 type DailyPoint = {
   date: string
   label: string
   deposits: number
-  sales: number
+  withdrawals: number
+  active: number
   registered: number
+}
+
+type PlantPurchase = {
+  userId: string
+  purchasedAt: string
+  cycleIndex: number
 }
 
 type OverviewData = {
   deposits: Deposit[]
   withdrawals: Withdrawal[]
   members: Member[]
-  purchases: Awaited<ReturnType<typeof loadAdminPlantSales>>
+  purchases: PlantPurchase[]
 }
 
 const emptyOverviewData: OverviewData = {
@@ -132,16 +127,43 @@ const metricMeta: Record<
 > = {
   deposits: {
     label: "Deposits",
-    color: "var(--chart-1)",
+    color: "#22d3ee",
   },
-  sales: {
-    label: "Sales",
-    color: "var(--chart-4)",
+  withdrawals: {
+    label: "Withdrawals",
+    color: "#38bdf8",
+  },
+  active: {
+    label: "Active Users",
+    color: "#a3e635",
   },
   registered: {
     label: "Registered",
-    color: "var(--chart-2)",
+    color: "#94a3b8",
   },
+}
+
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("")
+}
+
+function formatPesoTick(value: number) {
+  if (value === 0) return "₱0"
+  const abs = Math.abs(value)
+  if (abs >= 1_000_000) {
+    const millions = value / 1_000_000
+    return `₱${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`
+  }
+  if (abs >= 1_000) {
+    const thousands = value / 1_000
+    return `₱${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}k`
+  }
+  return `₱${Math.round(value)}`
 }
 
 function dateKey(value: string | null) {
@@ -157,7 +179,8 @@ function createDailySeries(data: OverviewData, today: Date): DailyPoint[] {
       date: format(date, "yyyy-MM-dd"),
       label: format(date, "MMM d"),
       deposits: 0,
-      sales: 0,
+      withdrawals: 0,
+      active: 0,
       registered: 0,
     }
   })
@@ -170,11 +193,11 @@ function createDailySeries(data: OverviewData, today: Date): DailyPoint[] {
     if (point) point.deposits += deposit.amount
   }
 
-  for (const purchase of data.purchases) {
-    if (purchase.planId !== null && purchase.cycleIndex !== 1) continue
-    const key = dateKey(purchase.purchasedAt)
+  for (const withdrawal of data.withdrawals) {
+    if (withdrawal.status !== "approved") continue
+    const key = dateKey(withdrawal.reviewedAt ?? withdrawal.requestedAt)
     const point = key ? pointsByDate.get(key) : undefined
-    if (point) point.sales += purchase.price
+    if (point) point.withdrawals += withdrawal.amount
   }
 
   for (const member of data.members) {
@@ -183,46 +206,24 @@ function createDailySeries(data: OverviewData, today: Date): DailyPoint[] {
     if (joinedPoint) joinedPoint.registered += 1
   }
 
-  return points
-}
-
-function aggregateDailySeries(
-  points: DailyPoint[],
-  period: ChartPeriod,
-): DailyPoint[] {
-  if (period === "daily") return points
-
-  const groups = new Map<string, DailyPoint>()
-
-  for (const point of points) {
-    const date = parseISO(point.date)
-    const periodStart =
-      period === "weekly"
-        ? startOfWeek(date, { weekStartsOn: 1 })
-        : startOfMonth(date)
-    const key = format(periodStart, "yyyy-MM-dd")
-    const existing = groups.get(key)
-
-    if (existing) {
-      existing.deposits += point.deposits
-      existing.sales += point.sales
-      existing.registered += point.registered
-      continue
+  // Active Users chart = inactive users who make their first investment that day
+  // (first cycle_index = 1 purchase). Status cards still use status === "active".
+  const firstInvestDayByUser = new Map<string, string>()
+  for (const purchase of data.purchases) {
+    if (purchase.cycleIndex !== 1) continue
+    const key = dateKey(purchase.purchasedAt)
+    if (!key) continue
+    const existing = firstInvestDayByUser.get(purchase.userId)
+    if (!existing || key < existing) {
+      firstInvestDayByUser.set(purchase.userId, key)
     }
-
-    groups.set(key, {
-      date: key,
-      label:
-        period === "weekly"
-          ? `Week of ${format(periodStart, "MMM d")}`
-          : format(periodStart, "MMM yyyy"),
-      deposits: point.deposits,
-      sales: point.sales,
-      registered: point.registered,
-    })
+  }
+  for (const day of firstInvestDayByUser.values()) {
+    const point = pointsByDate.get(day)
+    if (point) point.active += 1
   }
 
-  return Array.from(groups.values())
+  return points
 }
 
 function formatManualDateLabel(range: DateRange | undefined) {
@@ -368,7 +369,7 @@ function OverviewDatePicker({
 }
 
 export default function OverviewPage() {
-  const [period, setPeriod] = useState<ChartPeriod>("daily")
+  const [chartMetric, setChartMetric] = useState<ChartMetric>("deposits")
   const [dateOpen, setDateOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [today, setToday] = useState<Date | null>(null)
@@ -395,7 +396,7 @@ export default function OverviewPage() {
         loadDepositRequests(),
         loadWithdrawalRequests(),
         loadAdminMembers(),
-        loadAdminPlantSales(),
+        loadAdminPlantPurchases(),
       ])
       setOverviewData({ deposits, withdrawals, members, purchases })
       setDataError(null)
@@ -464,14 +465,14 @@ export default function OverviewPage() {
     today && seriesStart && seriesEnd ? (
       <OverviewDatePicker
         open={dateOpen}
-        desktopOpen={isSmUp}
+        desktopOpen={false}
         onOpenChange={setDateOpen}
         dateRange={dateRange}
         onDateRangeChange={setDateRange}
         dateLabel={dateLabel}
         seriesStart={seriesStart}
         seriesEnd={seriesEnd}
-        className={isSmUp ? "w-auto min-w-[11.5rem]" : "w-full"}
+        className="w-auto max-w-full shrink-0"
       />
     ) : null
 
@@ -480,9 +481,13 @@ export default function OverviewPage() {
       label: metricMeta.deposits.label,
       color: metricMeta.deposits.color,
     },
-    sales: {
-      label: metricMeta.sales.label,
-      color: metricMeta.sales.color,
+    withdrawals: {
+      label: metricMeta.withdrawals.label,
+      color: metricMeta.withdrawals.color,
+    },
+    active: {
+      label: metricMeta.active.label,
+      color: metricMeta.active.color,
     },
     registered: {
       label: metricMeta.registered.label,
@@ -501,11 +506,40 @@ export default function OverviewPage() {
     )
   }, [dateRange, dailySeries])
 
-  const chartSeries = useMemo(
-    () => aggregateDailySeries(filteredDailySeries, period),
-    [filteredDailySeries, period],
-  )
+  const chartSeries = filteredDailySeries
+  const activeMetric = metricMeta[chartMetric]
+  const activeChartConfig = {
+    [chartMetric]: chartConfig[chartMetric],
+  } satisfies ChartConfig
+  const isPesoMetric =
+    chartMetric === "deposits" || chartMetric === "withdrawals"
+  const formatChartValue = isPesoMetric ? formatPeso : formatCount
+  const formatChartTick = isPesoMetric ? formatPesoTick : formatCount
 
+  const pendingDeposits = useMemo(
+    () =>
+      overviewData.deposits
+        .filter((deposit) => deposit.status === "pending")
+        .sort(
+          (a, b) =>
+            parseISO(b.requestedAt).getTime() -
+            parseISO(a.requestedAt).getTime(),
+        ),
+    [overviewData.deposits],
+  )
+  const topReferrers = useMemo(
+    () =>
+      [...overviewData.members]
+        .filter((member) => member.invitedCount > 0)
+        .sort((a, b) => {
+          if (b.invitedCount !== a.invitedCount) {
+            return b.invitedCount - a.invitedCount
+          }
+          return b.qualifyingCount - a.qualifyingCount
+        })
+        .slice(0, 8),
+    [overviewData.members],
+  )
   const depositsTotal = overviewData.deposits.reduce(
     (total, deposit) =>
       deposit.status === "confirmed" ? total + deposit.amount : total,
@@ -520,82 +554,12 @@ export default function OverviewPage() {
   const activeTotal = overviewData.members.filter(
     (member) => member.status === "active",
   ).length
-  const salesTotal = overviewData.purchases.reduce(
-    (total, purchase) =>
-      purchase.planId !== null && purchase.cycleIndex !== 1
-        ? total
-        : total + purchase.price,
-    0,
-  )
-  const netFlow = depositsTotal - withdrawalsTotal
-  const activeShare =
-    registeredTotal > 0 ? Math.round((activeTotal / registeredTotal) * 100) : 0
-
-  const chartTotals = filteredDailySeries.reduce(
-    (totals, point) => {
-      totals.deposits += point.deposits
-      totals.sales += point.sales
-      totals.registered += point.registered
-      return totals
-    },
-    { deposits: 0, sales: 0, registered: 0 },
-  )
-
-  const briefRows = [
-    {
-      label: "Deposits",
-      value: formatPeso(depositsTotal),
-      valueClass: "text-cyan-300",
-    },
-    {
-      label: "Withdrawals",
-      value: formatPeso(withdrawalsTotal),
-      valueClass: "text-sky-300",
-    },
-    {
-      label: "Net flow",
-      value: formatPeso(netFlow),
-      valueClass: netFlow >= 0 ? "text-lime-300" : "text-amber-300",
-    },
-    {
-      label: "Sales",
-      value: formatPeso(salesTotal),
-      valueClass: "text-lime-300",
-    },
-    {
-      label: "Registered",
-      value: formatCount(registeredTotal),
-      valueClass: "text-slate-100",
-    },
-    {
-      label: "Active",
-      value: `${formatCount(activeTotal)} · ${activeShare}%`,
-      valueClass: "text-slate-100",
-    },
-  ] as const
-
-  const trendRows = [
-    {
-      label: "Deposits",
-      value: formatPeso(chartTotals.deposits),
-    },
-    {
-      label: "Sales",
-      value: formatPeso(chartTotals.sales),
-    },
-    {
-      label: "Registered",
-      value: formatCount(chartTotals.registered),
-    },
-  ]
-
   const overviewStats: {
     key: string
     label: string
     value: number
     icon: LucideIcon
     format: "peso" | "count"
-    accent: string
   }[] = [
     {
       key: "deposits",
@@ -603,7 +567,6 @@ export default function OverviewPage() {
       value: depositsTotal,
       icon: ArrowDownToLine,
       format: "peso",
-      accent: "text-cyan-400/70",
     },
     {
       key: "withdrawals",
@@ -611,7 +574,6 @@ export default function OverviewPage() {
       value: withdrawalsTotal,
       icon: ArrowUpFromLine,
       format: "peso",
-      accent: "text-sky-400/70",
     },
     {
       key: "registered",
@@ -619,15 +581,6 @@ export default function OverviewPage() {
       value: registeredTotal,
       icon: Users,
       format: "count",
-      accent: "text-lime-400/70",
-    },
-    {
-      key: "sales",
-      label: "Sales",
-      value: salesTotal,
-      icon: ShoppingBag,
-      format: "peso",
-      accent: "text-lime-400/60",
     },
     {
       key: "active",
@@ -635,7 +588,6 @@ export default function OverviewPage() {
       value: activeTotal,
       icon: BadgeCheck,
       format: "count",
-      accent: "text-cyan-400/60",
     },
   ]
 
@@ -646,133 +598,61 @@ export default function OverviewPage() {
     return (
       <Card
         key={stat.key}
-        className="border-0 bg-slate-950/45 text-slate-200 shadow-none ring-1 ring-slate-800/70 backdrop-blur-sm transition-[ring-color,background-color] duration-200 hover:bg-slate-900/60 hover:ring-cyan-400/20"
+        className="border-0 bg-slate-950/50 py-0 text-slate-200 shadow-none ring-1 ring-slate-800/80"
       >
-        <CardHeader className="gap-2.5">
-          <CardDescription className="text-xs leading-snug text-slate-500">
-            {stat.label}
-          </CardDescription>
-          <div className="flex items-center gap-2">
-            <span
-              className={`inline-flex size-5 shrink-0 items-center justify-center sm:size-6 ${stat.accent}`}
-            >
-              {stat.format === "peso" ? (
-                <PhilippinePeso
-                  aria-hidden="true"
-                  className="size-5 sm:size-6"
-                />
-              ) : (
-                <Icon aria-hidden="true" className="size-5 sm:size-6" />
-              )}
-            </span>
-            <CardTitle className="font-mono text-lg leading-none tracking-tight text-slate-300 tabular-nums sm:text-xl">
-              {display}
-            </CardTitle>
+        <CardHeader className="gap-4 py-5 sm:py-6">
+          <div className="flex items-center justify-between gap-3">
+            <CardDescription className="text-[0.7rem] font-medium tracking-[0.14em] text-slate-500 uppercase">
+              {stat.label}
+            </CardDescription>
+            {stat.format === "peso" ? (
+              <PhilippinePeso
+                aria-hidden="true"
+                className="size-3.5 text-slate-600"
+              />
+            ) : (
+              <Icon aria-hidden="true" className="size-3.5 text-slate-600" />
+            )}
           </div>
+          <CardTitle className="text-2xl leading-none tracking-tight text-slate-50 tabular-nums sm:text-[1.75rem]">
+            {display}
+          </CardTitle>
         </CardHeader>
       </Card>
     )
   })
 
   return (
-    <div className="pay-yaman-grid min-h-[100svh] text-slate-100">
+    <div className="pay-yaman-grid flex h-full min-h-0 flex-col overflow-y-auto text-slate-100 md:!overflow-hidden">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-slate-900/80"
       />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-8 px-3 py-10 sm:px-4 lg:px-6">
-        <div className="login-enter login-enter-brand space-y-6">
-          <AdminPageBanner page="overview" />
-          {dataError ? (
-            <p className="text-sm text-rose-300" role="alert">
-              Could not load overview data: {dataError}
-              <button
-                type="button"
-                onClick={() => void refreshOverview()}
-                className="ml-2 underline"
-              >
-                Retry
-              </button>
-            </p>
-          ) : null}
-          <div className="relative flex items-center">
-            <Separator className="flex-1 bg-slate-800/80" />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="Overview briefing"
-                  className="absolute top-1/2 right-0 z-10 hidden size-6 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900 text-slate-400 ring-1 ring-slate-700/60 transition-colors hover:bg-slate-800 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/40 sm:inline-flex"
-                >
-                  <Info aria-hidden="true" className="size-3.5" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent
-                side="bottom"
-                align="end"
-                sideOffset={8}
-                className="w-72 max-w-[min(18rem,calc(100vw-2rem))] flex-col items-stretch gap-0 rounded-lg border-0 bg-slate-950 px-0 py-0 text-left text-slate-100 shadow-[0_12px_40px_rgba(0,0,0,0.45)] ring-1 ring-slate-700/70 [&>svg]:hidden"
-              >
-                <div className="px-3.5 pt-3 pb-2">
-                  <p className="text-sm font-medium text-slate-50">
-                    Overview brief
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    Key figures from this page
-                  </p>
-                </div>
-                <ul className="space-y-1.5 px-3.5 pb-3">
-                  {briefRows.map((row) => (
-                    <li
-                      key={row.label}
-                      className="flex items-baseline justify-between gap-3"
-                    >
-                      <span className="text-[11px] text-slate-500">
-                        {row.label}
-                      </span>
-                      <span
-                        className={`font-mono text-xs font-medium tabular-nums ${row.valueClass}`}
-                      >
-                        {row.value}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="border-t border-slate-800/80 px-3.5 pt-2.5 pb-3">
-                  <p className="mb-1.5 truncate text-[11px] text-slate-500">
-                    {period.charAt(0).toUpperCase() + period.slice(1)}
-                    <span className="text-slate-600"> · </span>
-                    {dateLabel}
-                  </p>
-                  <ul className="space-y-1.5">
-                    {trendRows.map((row) => (
-                      <li
-                        key={row.label}
-                        className="flex items-baseline justify-between gap-3"
-                      >
-                        <span className="text-[11px] text-slate-500">
-                          {row.label}
-                        </span>
-                        <span className="font-mono text-xs font-medium text-cyan-300 tabular-nums">
-                          {row.value}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </TooltipContent>
-            </Tooltip>
-          </div>
-        </div>
+      <div className="relative z-10 mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col gap-3 px-3 py-4 sm:gap-4 sm:px-4 sm:py-5 lg:px-6">
+        {dataError ? (
+          <p
+            className="login-enter login-enter-brand shrink-0 text-sm text-rose-300"
+            role="alert"
+          >
+            Could not load overview data: {dataError}
+            <button
+              type="button"
+              onClick={() => void refreshOverview()}
+              className="ml-2 underline"
+            >
+              Retry
+            </button>
+          </p>
+        ) : null}
 
-        <div className="flex flex-col gap-8">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 sm:gap-4">
           <Collapsible
             open={isSmUp || statsOpen}
             onOpenChange={(open) => {
               if (!isSmUp) setStatsOpen(open)
             }}
-            className="order-2 sm:order-1"
+            className="order-2 shrink-0 sm:order-1"
           >
             <CollapsibleTrigger asChild>
               <button
@@ -794,7 +674,7 @@ export default function OverviewPage() {
             <CollapsibleContent className="overflow-hidden duration-200 data-open:animate-accordion-down data-closed:animate-accordion-up sm:animate-none">
               <section
                 aria-label="Key metrics"
-                className="login-enter login-enter-form mt-4 grid gap-4 sm:mt-0 sm:grid-cols-2 xl:grid-cols-5"
+                className="login-enter login-enter-form mt-3 grid gap-3 sm:mt-0 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4"
               >
                 {statsCards}
               </section>
@@ -802,118 +682,102 @@ export default function OverviewPage() {
           </Collapsible>
 
           <section
-            aria-label="Trends by period"
-            className={cn(
-              "login-enter login-enter-footer order-1 sm:order-2",
-              isSmUp
-                ? "grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_auto]"
-                : "space-y-3",
-            )}
+            aria-label="Overview charts"
+            className="login-enter login-enter-footer order-1 grid shrink-0 gap-3 sm:order-2 lg:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]"
           >
-            {!isSmUp ? datePicker : null}
-
-            <Card className="border-0 bg-slate-950/55 text-slate-100 shadow-none ring-1 ring-slate-800/80 backdrop-blur-sm">
-              <CardHeader className="gap-4">
-                <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <Tabs
-                    value={period}
-                    onValueChange={(value) => setPeriod(value as ChartPeriod)}
-                    className="w-full min-w-0 sm:w-auto"
-                  >
-                    <TabsList
-                      aria-label="Chart period"
-                      className="h-auto w-full flex-nowrap justify-stretch gap-0.5 bg-slate-900/80 p-1 sm:w-auto sm:justify-start sm:gap-1"
+            <Card className="min-w-0 border-0 bg-slate-950/55 text-slate-100 shadow-none ring-1 ring-slate-800/80 backdrop-blur-sm">
+              <CardHeader className="gap-3 border-b border-slate-800/70 py-3">
+                <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                  <div className="min-w-0 space-y-2">
+                    <Tabs
+                      value={chartMetric}
+                      onValueChange={(value) =>
+                        setChartMetric(value as ChartMetric)
+                      }
+                      className="w-full min-w-0"
                     >
-                      <TabsTrigger
-                        value="daily"
-                        className="min-w-0 flex-1 rounded-md px-1.5 py-1.5 text-[11px] !text-slate-400 hover:!text-slate-200 data-[state=active]:!bg-cyan-400/15 data-[state=active]:!text-cyan-200 sm:flex-none sm:px-3 sm:text-sm"
+                      <TabsList
+                        aria-label="Chart metric"
+                        variant="line"
+                        className="h-auto w-full justify-start gap-0 rounded-none bg-transparent p-0"
                       >
-                        Daily
-                      </TabsTrigger>
-                      <TabsTrigger
-                        value="weekly"
-                        className="min-w-0 flex-1 rounded-md px-1.5 py-1.5 text-[11px] !text-slate-400 hover:!text-slate-200 data-[state=active]:!bg-cyan-400/15 data-[state=active]:!text-cyan-200 sm:flex-none sm:px-3 sm:text-sm"
-                      >
-                        Weekly
-                      </TabsTrigger>
-                      <TabsTrigger
-                        value="monthly"
-                        className="min-w-0 flex-1 rounded-md px-1.5 py-1.5 text-[11px] !text-slate-400 hover:!text-slate-200 data-[state=active]:!bg-cyan-400/15 data-[state=active]:!text-cyan-200 sm:flex-none sm:px-3 sm:text-sm"
-                      >
-                        Monthly
-                      </TabsTrigger>
-                    </TabsList>
-                  </Tabs>
+                        {(
+                          [
+                            "deposits",
+                            "withdrawals",
+                            "active",
+                            "registered",
+                          ] as const
+                        ).map((key) => (
+                          <TabsTrigger
+                            key={key}
+                            value={key}
+                            className="rounded-none border-transparent px-3 py-1.5 text-xs !text-slate-500 shadow-none after:bg-cyan-300 hover:!text-slate-200 focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none data-active:!border-transparent data-active:!bg-transparent data-active:!text-cyan-200 data-active:!shadow-none dark:data-active:!border-transparent dark:data-active:!bg-transparent sm:text-sm"
+                          >
+                            {metricMeta[key].label}
+                          </TabsTrigger>
+                        ))}
+                      </TabsList>
+                    </Tabs>
+                  </div>
+                  {datePicker}
                 </div>
               </CardHeader>
 
-              <CardContent className="pt-2">
+              <CardContent className="px-2 pt-3 pb-2 sm:px-3">
                 <ChartContainer
-                  config={chartConfig}
-                  className="aspect-[16/9] w-full min-h-[320px] [&_.recharts-cartesian-axis-tick_text]:fill-slate-500"
-                  initialDimension={{ width: 720, height: 280 }}
+                  config={activeChartConfig}
+                  className="!aspect-auto h-64 w-full sm:h-72 [&_.recharts-cartesian-axis-tick_text]:fill-slate-500"
+                  initialDimension={{ width: 720, height: 260 }}
                 >
                   <AreaChart
                     accessibilityLayer
                     data={chartSeries}
-                    margin={{ top: 8, right: 8, left: 0, bottom: 8 }}
+                    margin={{ top: 12, right: 12, left: 4, bottom: 4 }}
                   >
                     <defs>
-                      {Object.entries(metricMeta).map(([key, meta]) => (
-                        <linearGradient
-                          key={key}
-                          id={`overview-fill-${key}`}
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2="1"
-                        >
-                          <stop
-                            offset="0%"
-                            stopColor={meta.color}
-                            stopOpacity={0.2}
-                          />
-                          <stop
-                            offset="100%"
-                            stopColor={meta.color}
-                            stopOpacity={0.02}
-                          />
-                        </linearGradient>
-                      ))}
+                      <linearGradient
+                        id={`overview-fill-${chartMetric}`}
+                        x1="0"
+                        y1="0"
+                        x2="0"
+                        y2="1"
+                      >
+                        <stop
+                          offset="0%"
+                          stopColor={activeMetric.color}
+                          stopOpacity={0.28}
+                        />
+                        <stop
+                          offset="100%"
+                          stopColor={activeMetric.color}
+                          stopOpacity={0}
+                        />
+                      </linearGradient>
                     </defs>
                     <CartesianGrid
                       vertical={false}
-                      stroke="rgba(148, 163, 184, 0.12)"
+                      stroke="rgba(148, 163, 184, 0.1)"
+                      strokeDasharray="3 6"
                     />
                     <XAxis
                       dataKey="label"
                       tickLine={false}
                       axisLine={false}
                       tickMargin={10}
-                      minTickGap={24}
+                      minTickGap={28}
+                      interval="preserveStartEnd"
                     />
                     <YAxis
-                      yAxisId="amount"
                       tickLine={false}
                       axisLine={false}
                       tickMargin={8}
-                      width={56}
-                      tickFormatter={(value: number) =>
-                        `₱${Math.round(value / 1000)}k`
-                      }
-                    />
-                    <YAxis
-                      yAxisId="count"
-                      orientation="right"
-                      tickLine={false}
-                      axisLine={false}
-                      tickMargin={8}
-                      width={44}
-                      tickFormatter={(value: number) => formatCount(value)}
+                      width={48}
+                      tickFormatter={formatChartTick}
                     />
                     <ChartTooltip
                       cursor={{
-                        stroke: "rgba(148, 163, 184, 0.35)",
+                        stroke: "rgba(148, 163, 184, 0.28)",
                         strokeDasharray: "4 4",
                       }}
                       content={
@@ -921,27 +785,18 @@ export default function OverviewPage() {
                           className="border-slate-700/80 bg-slate-950/95 text-slate-100"
                           indicator="line"
                           labelFormatter={(label) => String(label)}
-                          formatter={(value, name) => {
+                          formatter={(value) => {
                             const numeric =
                               typeof value === "number"
                                 ? value
                                 : Number(value ?? 0)
-                            const key = String(name)
-                            const label =
-                              key === "deposits"
-                                ? metricMeta.deposits.label
-                                : key === "sales"
-                                  ? metricMeta.sales.label
-                                  : metricMeta.registered.label
                             return (
                               <div className="flex w-full items-center justify-between gap-6">
                                 <span className="text-slate-400">
-                                  {label}
+                                  {activeMetric.label}
                                 </span>
-                                <span className="font-mono font-medium text-slate-50 tabular-nums">
-                                  {key === "registered"
-                                    ? formatCount(numeric)
-                                    : formatPeso(numeric)}
+                                <span className="font-medium text-slate-50 tabular-nums">
+                                  {formatChartValue(numeric)}
                                 </span>
                               </div>
                             )
@@ -949,77 +804,179 @@ export default function OverviewPage() {
                         />
                       }
                     />
-                    <ChartLegend
-                      itemSorter={(item) =>
-                        item.dataKey === "deposits"
-                          ? 0
-                          : item.dataKey === "sales"
-                            ? 1
-                            : 2
-                      }
-                      content={
-                        <ChartLegendContent className="text-slate-400" />
-                      }
-                    />
                     <Area
                       type="monotone"
-                      dataKey="deposits"
-                      yAxisId="amount"
-                      stroke={metricMeta.deposits.color}
-                      strokeWidth={2.25}
-                      fill="url(#overview-fill-deposits)"
+                      dataKey={chartMetric}
+                      stroke={activeMetric.color}
+                      strokeWidth={2}
+                      fill={`url(#overview-fill-${chartMetric})`}
                       dot={false}
                       activeDot={{
-                        r: 5,
+                        r: 4,
                         strokeWidth: 2,
-                        stroke: "var(--card)",
-                        fill: metricMeta.deposits.color,
+                        stroke: "#020617",
+                        fill: activeMetric.color,
                       }}
                       isAnimationActive
-                      animationDuration={650}
-                      animationEasing="ease-out"
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="sales"
-                      yAxisId="amount"
-                      stroke={metricMeta.sales.color}
-                      strokeWidth={2.25}
-                      fill="url(#overview-fill-sales)"
-                      dot={false}
-                      activeDot={{
-                        r: 5,
-                        strokeWidth: 2,
-                        stroke: "var(--card)",
-                        fill: metricMeta.sales.color,
-                      }}
-                      isAnimationActive
-                      animationDuration={650}
-                      animationEasing="ease-out"
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="registered"
-                      yAxisId="count"
-                      stroke={metricMeta.registered.color}
-                      strokeWidth={2.25}
-                      fill="url(#overview-fill-registered)"
-                      dot={false}
-                      activeDot={{
-                        r: 5,
-                        strokeWidth: 2,
-                        stroke: "var(--card)",
-                        fill: metricMeta.registered.color,
-                      }}
-                      isAnimationActive
-                      animationDuration={650}
+                      animationDuration={550}
                       animationEasing="ease-out"
                     />
                   </AreaChart>
                 </ChartContainer>
               </CardContent>
             </Card>
-            {isSmUp ? datePicker : null}
+
+            <Card className="flex min-h-0 min-w-0 flex-col gap-0 border-0 bg-slate-950/55 text-slate-100 shadow-none ring-1 ring-slate-800/80 backdrop-blur-sm">
+              <CardHeader className="border-b border-slate-800/70 py-2.5 [.border-b]:pb-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <CardDescription className="text-xs text-slate-500">
+                    Top referrers
+                  </CardDescription>
+                  <Link
+                    href="/admin/members"
+                    className="text-[11px] font-medium text-cyan-300/90 transition-colors hover:text-cyan-200"
+                  >
+                    View members
+                  </Link>
+                </div>
+              </CardHeader>
+              <CardContent className="flex min-h-0 flex-1 flex-col px-0 pt-0 pb-2">
+                {topReferrers.length === 0 ? (
+                  <p className="flex flex-1 items-center justify-center px-4 text-center text-sm text-slate-500">
+                    No members with invites yet.
+                  </p>
+                ) : (
+                  <ul className="min-h-0 flex-1 divide-y divide-slate-800/70 overflow-y-auto">
+                    {topReferrers.map((member, index) => {
+                      const count = member.invitedCount
+                      return (
+                        <li key={member.id}>
+                          <Link
+                            href="/admin/members"
+                            className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-slate-900/50"
+                          >
+                            <span className="w-4 shrink-0 text-[11px] text-slate-600 tabular-nums">
+                              {index + 1}
+                            </span>
+                            <Avatar
+                              size="sm"
+                              className="bg-slate-900 ring-1 ring-slate-700/80"
+                            >
+                              <AvatarFallback className="bg-slate-900 text-[10px] font-medium text-lime-300">
+                                {initials(member.name)}
+                              </AvatarFallback>
+                            </Avatar>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-medium text-slate-100">
+                                {member.name}
+                              </p>
+                              <p className="truncate text-[11px] text-slate-500">
+                                @{member.username}
+                              </p>
+                            </div>
+                            <p className="shrink-0 text-xs text-slate-400">
+                              referred {formatCount(count)}{" "}
+                              {count === 1 ? "person" : "people"}
+                            </p>
+                          </Link>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          </section>
+
+          <section
+            aria-label="Pending deposits"
+            className="login-enter login-enter-footer order-3 min-h-0 flex-1"
+          >
+            <Card className="flex h-full min-h-0 flex-col border-0 bg-slate-950/55 text-slate-100 shadow-none ring-1 ring-slate-800/80 backdrop-blur-sm">
+              <CardContent className="flex min-h-0 flex-1 flex-col px-0 py-0">
+                {pendingDeposits.length === 0 ? (
+                  <p className="flex flex-1 items-center justify-center px-4 text-center text-sm text-slate-500">
+                    No pending deposits.
+                  </p>
+                ) : (
+                  <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto">
+                    <div className="flex items-center justify-between gap-3 border-b border-slate-800/70 px-4 py-2 sm:px-5">
+                      <p className="text-sm font-medium text-slate-200">
+                        Pending deposits
+                      </p>
+                      <Link
+                        href="/admin/deposit"
+                        className="shrink-0 text-[11px] font-medium text-cyan-300/90 transition-colors hover:text-cyan-200"
+                      >
+                        Review all
+                      </Link>
+                    </div>
+                    <table className="w-full min-w-[40rem] border-collapse text-left">
+                      <thead className="sticky top-0 z-[1] bg-slate-950/95">
+                        <tr className="border-b border-slate-800/70 text-[11px] tracking-wide text-slate-500 uppercase">
+                          <th className="px-4 py-2 font-medium sm:px-5">
+                            Member
+                          </th>
+                          <th className="hidden px-3 py-2 font-medium sm:table-cell">
+                            Method
+                          </th>
+                          <th className="hidden px-3 py-2 font-medium md:table-cell">
+                            Date
+                          </th>
+                          <th className="px-4 py-2 text-right font-medium sm:px-5">
+                            Amount
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pendingDeposits.map((deposit) => (
+                          <tr
+                            key={deposit.id}
+                            className="border-b border-slate-800/60 last:border-0"
+                          >
+                            <td className="px-4 py-2.5 sm:px-5">
+                              <Link
+                                href="/admin/deposit"
+                                className="flex min-w-0 items-center gap-2.5"
+                              >
+                                <Avatar
+                                  size="sm"
+                                  className="bg-slate-900 ring-1 ring-slate-700/80"
+                                >
+                                  <AvatarFallback className="bg-slate-900 text-[10px] font-medium text-amber-300">
+                                    {initials(deposit.memberName)}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <span className="min-w-0">
+                                  <span className="block truncate text-sm font-medium text-slate-100">
+                                    {deposit.memberName}
+                                  </span>
+                                  <span className="block truncate text-[11px] text-slate-500">
+                                    @{deposit.username}
+                                  </span>
+                                </span>
+                              </Link>
+                            </td>
+                            <td className="hidden px-3 py-2.5 text-sm text-slate-300 sm:table-cell">
+                              {deposit.method}
+                            </td>
+                            <td className="hidden px-3 py-2.5 text-sm text-slate-400 md:table-cell">
+                              {format(
+                                parseISO(deposit.requestedAt),
+                                "MMM d · h:mm a",
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right text-sm text-slate-100 tabular-nums sm:px-5">
+                              {formatPeso(deposit.amount)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </section>
         </div>
       </div>
