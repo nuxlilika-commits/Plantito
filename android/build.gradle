@@ -24,6 +24,18 @@ allprojects {
     }
 }
 
+// Capacitor plugins live under node_modules. Keep their Gradle outputs out of
+// that tree so Next.js Turbopack doesn't treat APK builds as app file churn.
+subprojects { subproject ->
+    def projectPath = subproject.projectDir.absolutePath.replace('\\', '/')
+    if (projectPath.contains('/node_modules/')) {
+        subproject.buildDir = new File(
+            rootProject.buildDir,
+            "capacitor-plugins/${subproject.name}"
+        )
+    }
+}
+
 task clean(type: Delete) {
     delete rootProject.buildDir
 }

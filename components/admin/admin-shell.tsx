@@ -12,6 +12,10 @@ import {
   SidebarProvider,
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import {
+  armCapacitorSplashSafetyHide,
+  hideCapacitorSplash,
+} from "@/lib/capacitor-splash"
 import { applyTheme, readStoredTheme } from "@/lib/themes"
 import { useAppRole } from "@/lib/supabase/use-app-role"
 
@@ -80,6 +84,16 @@ export function AdminShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     applyTheme(readStoredTheme())
   }, [])
+
+  useEffect(() => {
+    armCapacitorSplashSafetyHide()
+  }, [])
+
+  useEffect(() => {
+    if (canRenderContent || authState.status === "error") {
+      void hideCapacitorSplash()
+    }
+  }, [authState.status, canRenderContent])
 
   useEffect(() => {
     if (authState.status === "checking" || authState.status === "error") return

@@ -69,14 +69,14 @@ export default function AuthCallbackPage() {
 
   return (
     <main className="pay-yaman-grid flex min-h-full items-center justify-center px-4 py-10 text-slate-100">
-      <div className="relative z-10 w-full max-w-[22rem] space-y-4 rounded-xl border border-slate-700 bg-slate-950 px-5 py-6 text-center shadow-sm">
+      <div className="relative z-10 w-full max-w-[22rem] space-y-4 rounded-2xl border border-slate-700/55 bg-slate-950 px-5 py-6 text-center shadow-[0_18px_40px_rgba(63,95,52,0.12)]">
         <h1 className="text-lg font-semibold text-slate-50">Email confirmation</h1>
-        <p aria-live="polite" className="text-sm leading-relaxed text-slate-300">
+        <p aria-live="polite" className="text-sm leading-relaxed text-slate-400">
           {message}
         </p>
         <Link
           href="/user/auth/login"
-          className="inline-flex text-sm font-medium text-cyan-300 underline underline-offset-4"
+          className="inline-flex text-sm font-semibold text-cyan-400 underline underline-offset-4 hover:text-cyan-300"
         >
           Return to sign in
         </Link>

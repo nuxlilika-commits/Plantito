@@ -1,5 +1,6 @@
 import { Suspense } from "react"
 
+import { LandingAuthGate } from "@/components/landing-page/landing-auth-gate"
 import { PublicLandingPage } from "@/components/landing-page/public-landing-page"
 import { loadEnabledLandingPlants } from "@/lib/supabase/landing-plants"
 
@@ -14,8 +15,10 @@ function LandingShellFallback() {
 
 export default function Home() {
   return (
-    <Suspense fallback={<LandingShellFallback />}>
-      <LandingWithPlants />
-    </Suspense>
+    <LandingAuthGate>
+      <Suspense fallback={<LandingShellFallback />}>
+        <LandingWithPlants />
+      </Suspense>
+    </LandingAuthGate>
   )
 }

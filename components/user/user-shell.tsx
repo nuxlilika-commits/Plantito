@@ -9,6 +9,10 @@ import { MemberPlantProvider } from "@/components/user/member-plant-context"
 import { UserBottomNav } from "@/components/user/user-bottom-nav"
 import { UserAccessLoading } from "@/components/user/loader/loading"
 import { MemberStatusProvider } from "@/components/user/member-status-context"
+import {
+  armCapacitorSplashSafetyHide,
+  hideCapacitorSplash,
+} from "@/lib/capacitor-splash"
 import { getSafeUserRedirect } from "@/lib/supabase/redirect"
 import { useAppRole } from "@/lib/supabase/use-app-role"
 import { useLiveAppData } from "@/lib/supabase/use-live-app-data"
@@ -21,10 +25,8 @@ export function UserShell({ children }: { children: ReactNode }) {
   const isAuthRoute = pathname.startsWith("/user/auth")
   const isAuthCallback = pathname === "/user/auth/callback"
 
-  // Keep document theme in sync before paint so loading + app share sage-garden
-  // (avoids dark cyan-lime flash then light garden remount).
+  // Keep document theme in sync before paint so auth + member app share sage-garden.
   useLayoutEffect(() => {
-    if (isAuthRoute) return
     const root = document.documentElement
     const previous = root.getAttribute("data-theme")
     root.setAttribute("data-theme", "sage-garden")
@@ -32,7 +34,11 @@ export function UserShell({ children }: { children: ReactNode }) {
       if (previous) root.setAttribute("data-theme", previous)
       else root.removeAttribute("data-theme")
     }
-  }, [isAuthRoute])
+  }, [])
+
+  useEffect(() => {
+    armCapacitorSplashSafetyHide()
+  }, [])
 
   useEffect(() => {
     if (
@@ -75,6 +81,12 @@ export function UserShell({ children }: { children: ReactNode }) {
     authState.status === "signed-in" &&
     authState.role === "member"
 
+  useEffect(() => {
+    if (canRevealApp || authState.status === "error") {
+      void hideCapacitorSplash()
+    }
+  }, [authState.status, canRevealApp])
+
   const hideBottomNav =
     isAuthRoute ||
     pathname.startsWith("/user/profile") ||
@@ -94,7 +106,7 @@ export function UserShell({ children }: { children: ReactNode }) {
       }
     >
       <div
-        data-theme={isAuthRoute ? undefined : "sage-garden"}
+        data-theme="sage-garden"
         className="flex min-h-svh justify-center bg-slate-950"
       >
         <div className="relative flex h-svh w-full max-w-[430px] flex-col overflow-hidden bg-slate-900 text-slate-100 shadow-[0_0_0_1px_rgba(130,167,103,0.28)]">
