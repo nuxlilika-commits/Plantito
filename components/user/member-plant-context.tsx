@@ -8,9 +8,9 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import { useMemberQuery } from "@/hooks/use-member-query"
+import { useSharedResource } from "@/hooks/use-shared-resource"
+import { plantResource } from "@/lib/member-data-warm"
 import { getMemberPlantView } from "@/lib/plant-state"
-import { loadMemberPlant } from "@/lib/supabase/data"
 
 type PlantContextValue = {
   plant: ReturnType<typeof getMemberPlantView> | null
@@ -31,7 +31,7 @@ export function MemberPlantProvider({
   children: ReactNode
   enabled: boolean
 }) {
-  const { data, error, refresh } = useMemberQuery(loadMemberPlant, enabled)
+  const { data, error, refresh } = useSharedResource(plantResource, enabled)
   const [tick, setTick] = useState(0)
   const plant = useMemo(() => {
     if (!data) return null
@@ -49,7 +49,13 @@ export function MemberPlantProvider({
     return () => window.clearInterval(timer)
   }, [running])
   const value = useMemo(
-    () => ({ plant, error, refresh }),
+    () => ({
+      plant,
+      error,
+      refresh: async (options?: { sync?: boolean }) => {
+        await refresh({ force: Boolean(options?.sync) })
+      },
+    }),
     [plant, error, refresh],
   )
   return <PlantContext.Provider value={value}>{children}</PlantContext.Provider>

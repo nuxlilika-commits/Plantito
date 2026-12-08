@@ -27,8 +27,10 @@ import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { useMemberPlant } from "@/components/user/member-plant-context"
 import { useMemberStatus } from "@/components/user/member-status-context"
+import { useSharedResource } from "@/hooks/use-shared-resource"
 import { useWalletState } from "@/hooks/use-wallet-state"
 import { cn } from "cn"
+import { plantMarketResource } from "@/lib/member-data-warm"
 import { type BoosterOffer } from "@/lib/mock/growth-offers"
 import {
   getPackageOfferMetrics,
@@ -47,9 +49,6 @@ import {
 import { formatCountdown } from "@/lib/mock/plant"
 import { type PlantSpecies } from "@/lib/mock/plant-species"
 import {
-  APP_DATA_UPDATED_EVENT,
-  loadBoosterOffers,
-  loadUserPlantMarketState,
   purchasePackage,
   type PlantMarketPurchase,
 } from "@/lib/supabase/data"
@@ -290,14 +289,33 @@ export default function PackagePage() {
   const { canPerformActions } = useMemberStatus()
   const { refresh: refreshPlant } = useMemberPlant()
   const { wallet, loading: walletLoading, error: walletError } = useWalletState()
+  const {
+    data: market,
+    error: marketResourceError,
+    loading: marketLoading,
+    refresh: refreshMarket,
+  } = useSharedResource(plantMarketResource)
   const balance = wallet?.deposit ?? 0
-  const [boards, setBoards] = useState<PlantPackageBoard[]>([])
-  const [boosters, setBoosters] = useState<
-    Awaited<ReturnType<typeof loadBoosterOffers>>
-  >([])
-  const [ready, setReady] = useState(false)
-  const [marketError, setMarketError] = useState<string | null>(null)
-  const [activePlan, setActivePlan] = useState<PlantMarketPurchase | null>(null)
+  const boards = useMemo<PlantPackageBoard[]>(() => {
+    if (!market) return []
+    return buildPlantPackageBoardsFromState({
+      species: market.state.species,
+      templates: market.state.packages,
+      level: market.state.level,
+      progress: market.state.progress,
+      currentSpeciesId: market.state.currentSpeciesId,
+    }).boards
+  }, [market])
+  const boosters = market?.boosters ?? []
+  const ready = Boolean(market) || (!marketLoading && marketResourceError !== null)
+  const marketError = marketResourceError
+  const [activePlanOverride, setActivePlanOverride] = useState<
+    PlantMarketPurchase | null | undefined
+  >(undefined)
+  const activePlan =
+    activePlanOverride === undefined
+      ? (market?.state.activePurchase ?? null)
+      : activePlanOverride
   const [activeSession, setActiveSession] = useState<{
     remainingMs: number
     progress: number
@@ -310,6 +328,11 @@ export default function PackagePage() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [investing, setInvesting] = useState(false)
   const harvestToastFor = useRef<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    setActivePlanOverride(undefined)
+    await refreshMarket({ force: true })
+  }, [refreshMarket])
 
   const investStep = 50
   const investHardMax = Math.max(MIN_PACKAGE_PRICE, Math.floor(balance))
@@ -339,47 +362,6 @@ export default function PackagePage() {
     setInvestDraft(String(next))
   }
 
-  const refresh = useCallback(async () => {
-    try {
-      const [state, boosterOffers] = await Promise.all([
-        loadUserPlantMarketState(),
-        loadBoosterOffers(),
-      ])
-      const board = buildPlantPackageBoardsFromState({
-        species: state.species,
-        templates: state.packages,
-        level: state.level,
-        progress: state.progress,
-        currentSpeciesId: state.currentSpeciesId,
-      })
-      setBoosters(boosterOffers)
-      setBoards(board.boards)
-      // Only spotlight still-growing plans. Claimable harvest lives on Plant,
-      // so this page can show Invest again once growth finishes.
-      setActivePlan(state.activePurchase)
-      setActiveSession(state.activeSession)
-      setMarketError(null)
-    } catch (error) {
-      setBoards([])
-      setActivePlan(null)
-      setActiveSession(null)
-      setMarketError(
-        error instanceof Error ? error.message : "Unable to load plant plans.",
-      )
-    } finally {
-      setReady(true)
-    }
-  }, [])
-
-  useEffect(() => {
-    void Promise.resolve().then(refresh)
-    const onDataUpdated = () => void refresh()
-    window.addEventListener(APP_DATA_UPDATED_EVENT, onDataUpdated)
-    return () => {
-      window.removeEventListener(APP_DATA_UPDATED_EVENT, onDataUpdated)
-    }
-  }, [refresh])
-
   // Cache Components keeps this route mounted via Activity after
   // router.replace("/user/plant"). Reset transient invest UI on hide so the
   // active-plan card can show when the user navigates back.
@@ -388,11 +370,15 @@ export default function PackagePage() {
       setInvesting(false)
       setConfirmOpen(false)
       setPendingPackage(null)
+      setActivePlanOverride(undefined)
     }
   }, [])
 
   useEffect(() => {
-    if (!activePlan) return
+    if (!activePlan) {
+      setActiveSession(null)
+      return
+    }
 
     let finished = false
     const updateSession = () => {
@@ -402,7 +388,7 @@ export default function PackagePage() {
       const remainingMs = Math.max(0, startedAt + totalMs - Date.now())
       if (!Number.isFinite(startedAt) || remainingMs === 0) {
         finished = true
-        setActivePlan(null)
+        setActivePlanOverride(null)
         setActiveSession(null)
         if (harvestToastFor.current !== activePlan.id) {
           harvestToastFor.current = activePlan.id
@@ -486,7 +472,10 @@ export default function PackagePage() {
       // Keep `investing` true through navigation so the active-plan card does
       // not flash here. Activity hide cleanup clears it for the return visit.
       // Sync plant context before replace so Plant paints the new session.
-      await refreshPlant({ sync: true })
+      await Promise.all([
+        refreshPlant({ sync: true }),
+        refreshMarket({ force: true }),
+      ])
       toast.success("Plan started", {
         description: `${pesoFormatter.format(metrics.price)} will become ${pesoFormatter.format(metrics.harvest)} in ${formatDuration(pkg.durationMinutes)}`,
       })

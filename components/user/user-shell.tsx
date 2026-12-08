@@ -13,6 +13,10 @@ import {
   armCapacitorSplashSafetyHide,
   hideCapacitorSplash,
 } from "@/lib/capacitor-splash"
+import {
+  MEMBER_TAB_HREFS,
+  warmMemberDataCaches,
+} from "@/lib/member-data-warm"
 import { getSafeUserRedirect } from "@/lib/supabase/redirect"
 import { useAppRole } from "@/lib/supabase/use-app-role"
 import { useLiveAppData } from "@/lib/supabase/use-live-app-data"
@@ -86,6 +90,14 @@ export function UserShell({ children }: { children: ReactNode }) {
       void hideCapacitorSplash()
     }
   }, [authState.status, canRevealApp])
+
+  useEffect(() => {
+    if (!isMemberApp) return
+    void warmMemberDataCaches()
+    for (const href of MEMBER_TAB_HREFS) {
+      void router.prefetch(href)
+    }
+  }, [isMemberApp, router])
 
   const hideBottomNav =
     isAuthRoute ||

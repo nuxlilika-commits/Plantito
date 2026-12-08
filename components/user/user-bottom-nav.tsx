@@ -197,6 +197,7 @@ export function UserBottomNav() {
             <li key={item.href} className="flex justify-center">
               <Link
                 href={item.href}
+                prefetch
                 aria-current={active ? "page" : undefined}
                 className="group flex min-w-0 flex-col items-center gap-1 px-1 py-1.5 transition-colors"
               >
