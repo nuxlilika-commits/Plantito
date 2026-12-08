@@ -18,6 +18,7 @@ import {
 } from "@/lib/capacitor-splash"
 import { applyTheme, readStoredTheme } from "@/lib/themes"
 import { useAppRole } from "@/lib/supabase/use-app-role"
+import { useLiveAppData } from "@/lib/supabase/use-live-app-data"
 
 const pageLabels: Record<string, string> = {
   overview: "Overview",
@@ -80,6 +81,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       authState.status !== "error" &&
       !isAdmin
     : isAdmin
+  useLiveAppData(isAdmin)
 
   useEffect(() => {
     applyTheme(readStoredTheme())
