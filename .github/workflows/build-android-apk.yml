@@ -1,3 +1,4 @@
+# Capacitor Android debug APK (WebView → plantito-beta.vercel.app)
 name: Build Android APK
 
 on:
