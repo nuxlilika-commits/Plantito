@@ -55,7 +55,7 @@ export function UserAuthFrame({
           <p className="mt-1 text-sm text-[#1c1c1c]">{subtitle}</p>
         </header>
 
-        <div className="login-enter login-enter-form flex flex-1 flex-col">
+        <div className="login-enter login-enter-form user-auth-form flex flex-1 flex-col">
           {children}
         </div>
 
