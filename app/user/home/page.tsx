@@ -4,8 +4,8 @@ import { useMemo } from "react"
 import Link from "next/link"
 import { ChevronRight, Sprout } from "lucide-react"
 
-import { HomePromoMarquee } from "@/components/user/home-promo-marquee"
-import { ProfilePortfolioChart } from "@/components/user/profile-portfolio-chart"
+import { HomePromoCarousel } from "@/components/user/home-promo-carousel"
+import { HomeReferralCard } from "@/components/user/home-referral-card"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { WalletTransactionRow } from "@/components/user/wallet-transaction-row"
@@ -13,16 +13,54 @@ import { useMemberPlant } from "@/components/user/member-plant-context"
 import { useMemberStatus } from "@/components/user/member-status-context"
 import { useSharedResource } from "@/hooks/use-shared-resource"
 import { useWalletState } from "@/hooks/use-wallet-state"
+import type { WalletActivity } from "@/lib/mock/wallet"
 import { plantMarketResource } from "@/lib/member-data-warm"
 import { buildPlantPackageBoardsFromState } from "@/lib/mock/milestone-plans"
 import { expirePackageNotes } from "@/lib/mock/packages"
 import { formatCountdown } from "@/lib/mock/plant"
+
+const pesoCompactFormatter = new Intl.NumberFormat("en-PH", {
+  style: "currency",
+  currency: "PHP",
+  notation: "compact",
+  maximumFractionDigits: 1,
+})
 
 const pesoWholeFormatter = new Intl.NumberFormat("en-PH", {
   style: "currency",
   currency: "PHP",
   maximumFractionDigits: 0,
 })
+
+function getPortfolioTotals(
+  transactions: WalletActivity[],
+  walletEarnings: number,
+) {
+  const completed = transactions.filter(
+    (item) => item.status === "completed" && Number.isFinite(item.amount),
+  )
+
+  const invested = completed.reduce((total, item) => {
+    if (item.kind !== "package") return total
+    const recordedAmount = item.details?.investedAmount
+    const amount =
+      typeof recordedAmount === "number" && Number.isFinite(recordedAmount)
+        ? Math.max(0, recordedAmount)
+        : Math.abs(item.amount)
+    return total + amount
+  }, 0)
+
+  const claimedEarnings = completed.reduce(
+    (total, item) =>
+      item.kind === "earning" ? total + Math.max(0, item.amount) : total,
+    0,
+  )
+
+  return {
+    invested,
+    earnings: Math.max(walletEarnings, claimedEarnings),
+  }
+}
 
 export default function UserHomePage() {
   const { wallet, loading: walletLoading, error: walletError } = useWalletState()
@@ -36,6 +74,10 @@ export default function UserHomePage() {
   const claimableCount = plant?.harvestClaimableCount ?? 0
   const claimableAmount = plant?.harvestClaimableAmount ?? 0
   const planProgress = Math.round((primarySession?.progress ?? 0) * 100)
+  const portfolioTotals = useMemo(
+    () => getPortfolioTotals(wallet?.transactions ?? [], wallet?.earnings ?? 0),
+    [wallet],
+  )
 
   const promoBoards = useMemo(() => {
     if (!market) return []
@@ -56,7 +98,18 @@ export default function UserHomePage() {
   }, [market])
 
   return (
-    <UserPageFrame header={<UserPageHeader hideAvatar flush />}>
+    <UserPageFrame
+      header={
+        <UserPageHeader
+          hideAvatar
+          flush
+          transparent
+          showBottomRule
+        />
+      }
+    >
+      <HomePromoCarousel boards={promoBoards} />
+
       {status === "inactive" ? (
         <p
           className="rounded-2xl bg-amber-300/15 px-4 py-3 text-sm text-amber-200 ring-1 ring-amber-300/25"
@@ -140,32 +193,60 @@ export default function UserHomePage() {
       ) : null}
 
       <section
-        aria-label="Portfolio"
-        className="min-w-0 shrink-0 overflow-hidden rounded-[1.5rem] bg-slate-800/80 px-3 pb-3 pt-3.5"
+        aria-label="Portfolio and referrals"
+        className="grid min-w-0 grid-cols-[minmax(0,0.85fr)_minmax(0,0.85fr)_minmax(0,1.7fr)] items-stretch overflow-hidden rounded-2xl bg-slate-800/80"
       >
         {walletLoading ? (
-          <p className="py-10 text-center text-sm text-slate-500">
-            Loading chart…
+          <p
+            className="col-span-2 px-3 py-3 text-sm text-slate-500"
+            role="status"
+          >
+            Loading…
           </p>
         ) : walletError || !wallet ? (
-          <p className="py-10 text-center text-sm text-rose-300" role="alert">
-            Could not load portfolio chart.
+          <p className="col-span-2 px-3 py-3 text-sm text-rose-300" role="alert">
+            Could not load.
           </p>
         ) : (
-          <ProfilePortfolioChart
-            variant="mobile"
-            deposit={wallet.deposit}
-            earnings={wallet.earnings}
-            transactions={wallet.transactions}
-          />
+          <>
+            <Link
+              href="/user/transaction"
+              className="flex min-w-0 flex-col justify-center px-3 py-3 transition-colors hover:bg-slate-800"
+            >
+              <p className="text-[10px] font-medium tracking-[0.12em] text-slate-500 uppercase">
+                Invested
+              </p>
+              <p
+                className="mt-1 truncate text-[15px] font-semibold leading-none tabular-nums text-slate-50"
+                title={pesoWholeFormatter.format(portfolioTotals.invested)}
+              >
+                {pesoCompactFormatter.format(portfolioTotals.invested)}
+              </p>
+            </Link>
+            <Link
+              href="/user/wallet"
+              className="flex min-w-0 flex-col justify-center border-l border-slate-700/60 px-3 py-3 transition-colors hover:bg-slate-800"
+            >
+              <p className="text-[10px] font-medium tracking-[0.12em] text-slate-500 uppercase">
+                Earnings
+              </p>
+              <p
+                className="mt-1 truncate text-[15px] font-semibold leading-none tabular-nums text-lime-300"
+                title={pesoWholeFormatter.format(portfolioTotals.earnings)}
+              >
+                {pesoCompactFormatter.format(portfolioTotals.earnings)}
+              </p>
+            </Link>
+          </>
         )}
+        <div className="min-w-0 border-l border-slate-700/60">
+          <HomeReferralCard />
+        </div>
       </section>
-
-      <HomePromoMarquee boards={promoBoards} />
 
       <section aria-label="Recent activity" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-slate-100">
+          <h2 className="text-sm font-semibold text-slate-100">
             Recent activity
           </h2>
           <Link

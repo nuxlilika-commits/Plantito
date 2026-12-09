@@ -18,10 +18,12 @@ function timeGreeting(now: Date) {
 export function UserHeaderIdentity({
   className,
   onLime = false,
+  compact = false,
 }: {
   className?: string
   /** Dark text for lime chrome headers (matches ProfileChromeHeader). */
   onLime?: boolean
+  compact?: boolean
 }) {
   const { wallet, loading } = useWalletState()
   const name = wallet?.memberName?.trim() || "Member"
@@ -39,7 +41,7 @@ export function UserHeaderIdentity({
       aria-label={`${label}, open profile`}
       className={cn(
         "group inline-flex min-w-0 max-w-full items-center transition-opacity hover:opacity-90",
-        onLime ? "gap-2.5" : "gap-3",
+        compact || onLime ? "gap-2.5" : "gap-3",
         className,
       )}
     >
@@ -49,7 +51,7 @@ export function UserHeaderIdentity({
         fallback="icon"
         className={cn(
           "shrink-0",
-          onLime ? "size-9" : "size-11",
+          compact || onLime ? "size-9" : "size-11",
           onLime
             ? "bg-white/85 ring-1 ring-slate-950/10"
             : "ring-1 ring-slate-600/70",
@@ -61,7 +63,8 @@ export function UserHeaderIdentity({
         <span
           className={cn(
             "block truncate font-medium leading-none tracking-[0.01em]",
-            onLime ? "text-[11px] text-slate-950/70" : "text-[12px] text-lime-400",
+            compact ? "text-[11px]" : "text-[12px]",
+            onLime ? "text-slate-950/70" : "text-lime-400",
           )}
         >
           {greeting}
@@ -79,7 +82,9 @@ export function UserHeaderIdentity({
               "mt-0.5 block truncate font-semibold leading-none tracking-[-0.02em]",
               onLime
                 ? "text-[15px] text-slate-950 group-hover:text-slate-900"
-                : "text-[1.125rem] text-slate-100 group-hover:text-slate-50",
+                : compact
+                  ? "text-[15px] text-slate-100 group-hover:text-slate-50"
+                  : "text-[1.125rem] text-slate-100 group-hover:text-slate-50",
             )}
           >
             {name}

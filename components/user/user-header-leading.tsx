@@ -11,10 +11,12 @@ import { cn } from "cn"
 export function UserHeaderLeading({
   title,
   brand,
+  compact = false,
   onLime = false,
 }: {
   title?: string
   brand?: ReactNode
+  compact?: boolean
   onLime?: boolean
 }) {
   const pathname = usePathname()
@@ -29,7 +31,9 @@ export function UserHeaderLeading({
           "truncate font-semibold tracking-tight",
           onLime
             ? "text-[17px] text-slate-950"
-            : "text-lg text-slate-50",
+            : compact
+              ? "text-[17px] text-slate-50"
+              : "text-lg text-slate-50",
         )}
       >
         {title}
@@ -37,5 +41,5 @@ export function UserHeaderLeading({
     )
   }
 
-  return <UserHeaderIdentity onLime={onLime} />
+  return <UserHeaderIdentity compact={compact} onLime={onLime} />
 }

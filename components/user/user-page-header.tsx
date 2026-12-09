@@ -41,7 +41,9 @@ type UserPageHeaderProps = {
   showServiceCenter?: boolean
   /** Sit flush on the page background — no card chrome or outer inset */
   flush?: boolean
-  /** Draw a hairline under the header (useful above scrollable lists) */
+  /** Keep a flush header transparent; defaults to true. */
+  transparent?: boolean
+  /** Draw a hairline under the header; defaults to true for flush headers. */
   showBottomRule?: boolean
   className?: string
 }
@@ -58,17 +60,21 @@ export function UserPageHeader({
   hideAvatar = false,
   showServiceCenter,
   flush = false,
-  showBottomRule = false,
+  transparent = true,
+  showBottomRule,
   className,
 }: UserPageHeaderProps) {
-  const onLime = flush
+  const onLime = flush && !transparent
+  const shouldShowBottomRule = showBottomRule ?? flush
 
   return (
     <header
       className={cn(
         "relative overflow-hidden",
         flush
-          ? "bg-lime-400 text-slate-950"
+          ? onLime
+            ? "bg-lime-400 text-slate-950"
+            : "text-slate-100"
           : "rounded-2xl bg-slate-800/60 shadow-[0_8px_20px_rgba(0,0,0,0.16)] ring-1 ring-slate-700/70",
         className,
       )}
@@ -85,10 +91,10 @@ export function UserPageHeader({
               href={backHref}
               aria-label={backLabel}
               className={cn(
-                "inline-flex shrink-0 items-center justify-center rounded-full transition-colors",
+                "inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-colors",
                 onLime
-                  ? "size-9 text-slate-950/85 hover:bg-slate-950/10"
-                  : "size-9 bg-slate-900/70 text-slate-300 ring-1 ring-slate-700/70 hover:bg-slate-700 hover:text-slate-50",
+                  ? "text-slate-950/85 hover:bg-slate-950/10"
+                  : "bg-slate-900/70 text-slate-300 ring-1 ring-slate-700/70 hover:bg-slate-700 hover:text-slate-50",
               )}
             >
               <ArrowLeft className="size-4" aria-hidden />
@@ -103,6 +109,7 @@ export function UserPageHeader({
             <UserHeaderLeading
               title={title}
               brand={brand}
+              compact={flush}
               onLime={onLime}
             />
           </div>
@@ -112,6 +119,7 @@ export function UserPageHeader({
           ) : (
             <UserHeaderNotifications
               force={showServiceCenter}
+              compact={flush}
               onLime={onLime}
             />
           )}
@@ -125,7 +133,7 @@ export function UserPageHeader({
         />
       </div>
 
-      {showBottomRule ? (
+      {shouldShowBottomRule ? (
         <UserHairline
           className={cn(
             "relative z-10 px-4",

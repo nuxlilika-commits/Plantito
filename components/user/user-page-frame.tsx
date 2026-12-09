@@ -49,9 +49,9 @@ export function UserPageFrame({
         className={cn(
           "relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-4",
           header ? "pt-4" : "pt-6",
-          gap === "none" ? "gap-0" : gap === "lg" ? "gap-6" : "gap-5",
+          gap === "none" ? "gap-0" : gap === "lg" ? "gap-6" : "gap-4",
           withBottomNav
-            ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
+            ? "pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
             : "pb-[max(2rem,env(safe-area-inset-bottom))]",
           bodyClassName,
         )}

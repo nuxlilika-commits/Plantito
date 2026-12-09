@@ -91,57 +91,45 @@ function PlantPackageCard({
           : "ring-slate-700/80 hover:ring-slate-600",
       )}
     >
-      <div className="relative overflow-hidden bg-gradient-to-b from-slate-950 via-slate-900/40 to-slate-800 px-4 pt-5 pb-2">
+      <div className="relative min-h-[13.5rem] overflow-hidden bg-gradient-to-br from-[#334b2b] via-[#172115] to-[#0d140c]">
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_35%,rgba(79,111,65,0.18),transparent_62%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_75%_45%,rgba(163,230,53,0.18),transparent_58%)]"
         />
-        <span className="sr-only">
-          {board.species.name}
-          {promo ? `, ${promo}` : ""}
-          {pkg ? `, +${pkg.earningsPercent}% earnings` : ""}
-        </span>
-
-        {!promo ? (
-          <h3
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-1/2 z-0 -translate-y-[58%] px-3 text-center text-[clamp(2.75rem,14vw,4.25rem)] leading-none font-black tracking-[-0.04em] text-slate-100/[0.08] uppercase select-none"
-          >
-            {board.species.name}
-          </h3>
-        ) : null}
-
-        <div className="relative z-0 mx-auto flex h-[11.5rem] w-full max-w-[15rem] items-end justify-center">
-          <PlantMatureImage
-            species={board.species}
-            className="h-full w-auto max-w-full drop-shadow-[0_18px_28px_rgba(31,44,28,0.28)]"
-            loading={imageLoading}
-            sizes="240px"
-          />
-        </div>
-
-        {promo ? (
-          <>
-            <div aria-hidden className="absolute inset-0 z-10 bg-black/55" />
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-1 px-4 text-center">
-              <span className="max-w-full truncate text-sm font-semibold tracking-wide text-amber-50 uppercase">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute right-[4%] bottom-[-10%] z-0 h-[115%] w-[65%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(190,230,157,0.32)_0%,rgba(130,190,95,0.16)_42%,transparent_72%)] blur-xl"
+        />
+        <PlantMatureImage
+          species={board.species}
+          className="absolute right-2 bottom-0 z-0 h-[92%] w-auto max-w-[57%] drop-shadow-[0_12px_22px_rgba(0,0,0,0.35)]"
+          loading={imageLoading}
+          sizes="240px"
+        />
+        <div
+          aria-hidden
+          className="absolute inset-0 z-10 bg-gradient-to-r from-[#10170f]/95 via-[#10170f]/75 to-transparent"
+        />
+        <div className="relative z-20 flex min-h-[13.5rem] w-full flex-col items-start justify-between gap-4 p-4">
+          <div className="max-w-[65%]">
+            {promo ? (
+              <p className="text-[10px] font-semibold tracking-[0.16em] text-[#c7e4a5] uppercase">
                 {promo}
-              </span>
-              {pkg ? (
-                <span className="font-brand text-3xl font-bold tabular-nums tracking-tight text-lime-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-                  +{pkg.earningsPercent}%
-                </span>
-              ) : null}
+              </p>
+            ) : null}
+            <h3 className="mt-1 line-clamp-2 text-lg font-bold leading-tight text-white">
+              {pkg?.name ?? board.species.name}
+            </h3>
+          </div>
+          {pkg ? (
+            <div>
+              <p className="font-brand text-3xl leading-none font-bold tabular-nums tracking-tight text-[#c7e4a5]">
+                +{pkg.earningsPercent}%
+              </p>
+              <p className="mt-1 text-xs text-white/75">Earnings</p>
             </div>
-          </>
-        ) : pkg ? (
-          <span
-            className="absolute top-3 right-3 z-10 inline-flex items-center rounded-full bg-slate-950/55 px-2 py-1 text-[11px] font-semibold tabular-nums text-lime-300 ring-1 ring-lime-400/30 backdrop-blur-[2px]"
-            title={`${pkg.earningsPercent}% earnings`}
-          >
-            +{pkg.earningsPercent}%
-          </span>
-        ) : null}
+          ) : null}
+        </div>
       </div>
 
       <div className="space-y-3 px-4 pt-3 pb-4">
