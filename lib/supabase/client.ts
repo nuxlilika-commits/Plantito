@@ -1,6 +1,7 @@
 "use client"
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
+import { getSafeUserRedirect } from "@/lib/supabase/redirect"
 
 const REMEMBER_SESSION_KEY = "plantito-auth-remember"
 const AUTH_STORAGE_KEY = "plantito-supabase-auth-token"
@@ -79,6 +80,22 @@ export function getSupabaseBrowserClient() {
   }
 
   return browserClient
+}
+
+export async function signInWithGoogle(
+  next: string | null,
+  rememberSession: boolean,
+) {
+  setRememberSession(rememberSession)
+
+  const callbackUrl = new URL("/user/auth/callback", window.location.origin)
+  callbackUrl.searchParams.set("next", getSafeUserRedirect(next))
+
+  const { error } = await getSupabaseBrowserClient().auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: callbackUrl.toString() },
+  })
+  if (error) throw error
 }
 
 export function getSupabaseUser() {

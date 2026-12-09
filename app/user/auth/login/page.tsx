@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { GoogleAuthButton } from "@/components/user/google-auth-button"
 import {
   UserAuthFrame,
   userAuthErrorClassName,
@@ -31,7 +32,11 @@ import {
   userAuthLinkClassName,
   userAuthSubmitClassName,
 } from "@/components/user/user-auth-frame"
-import { getSupabaseBrowserClient, setRememberSession } from "@/lib/supabase/client"
+import {
+  getSupabaseBrowserClient,
+  setRememberSession,
+  signInWithGoogle,
+} from "@/lib/supabase/client"
 import { getSafeUserRedirect } from "@/lib/supabase/redirect"
 import { getCurrentAppRole } from "@/lib/supabase/role"
 
@@ -63,6 +68,7 @@ export default function UserLoginPage() {
   const [rememberMe, setRememberMe] = useState(true)
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [formMessage, setFormMessage] = useState("")
 
@@ -140,6 +146,29 @@ export default function UserLoginPage() {
       )
     } finally {
       setIsSubmitting(false)
+    }
+  }
+
+  async function handleGoogleSignIn() {
+    setFormMessage("")
+    setFieldErrors({})
+    setIsSubmitting(true)
+    setIsGoogleSubmitting(true)
+
+    try {
+      await signInWithGoogle(
+        new URLSearchParams(window.location.search).get("next"),
+        rememberMe,
+      )
+    } catch (error) {
+      setFormMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to sign in with Google. Try again.",
+      )
+    } finally {
+      setIsSubmitting(false)
+      setIsGoogleSubmitting(false)
     }
   }
 
@@ -312,6 +341,25 @@ export default function UserLoginPage() {
           )}
         </Button>
       </form>
+
+      <div className="mt-4 space-y-4">
+        <div
+          aria-label="or continue with Google"
+          className="flex items-center gap-3"
+          role="separator"
+        >
+          <span aria-hidden="true" className="h-px flex-1 bg-[#e5e7eb]" />
+          <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#9aa0a6]">
+            Or continue with Google
+          </span>
+          <span aria-hidden="true" className="h-px flex-1 bg-[#e5e7eb]" />
+        </div>
+        <GoogleAuthButton
+          disabled={isSubmitting}
+          loading={isGoogleSubmitting}
+          onClick={handleGoogleSignIn}
+        />
+      </div>
     </UserAuthFrame>
   )
 }
