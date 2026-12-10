@@ -1,4 +1,4 @@
-const DEFAULT_USER_REDIRECT = "/user/package"
+const DEFAULT_USER_REDIRECT = "/user/home"
 const DEFAULT_ADMIN_REDIRECT = "/admin/overview"
 const SAFE_ORIGIN = "https://plantito.invalid"
 

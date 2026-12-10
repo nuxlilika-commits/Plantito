@@ -114,14 +114,14 @@ function UserRegisterPageInner() {
             username: username.trim().toLowerCase(),
             referral_code: referralCode.trim().toLowerCase() || null,
           },
-          emailRedirectTo: `${window.location.origin}/user/auth/callback?next=/user/package`,
+          emailRedirectTo: `${window.location.origin}/user/auth/callback?next=/user/home`,
         },
       })
       if (error) throw error
 
       if (data.session) {
         queueHowItWorksAfterLogin()
-        router.replace("/user/package")
+        router.replace("/user/home")
         router.refresh()
       } else {
         setRegistrationComplete(true)

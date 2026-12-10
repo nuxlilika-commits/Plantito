@@ -22,7 +22,7 @@ function BootLoadingShell() {
  * App cold-start route:
  * - native (member or guest) → `/user` welcome
  * - signed-in admins → Overview
- * - web signed-in members → Plans
+ * - web signed-in members → Home
  * - web guests → public landing page
  */
 export function LandingAuthGate({ children }: { children: ReactNode }) {
@@ -55,7 +55,7 @@ export function LandingAuthGate({ children }: { children: ReactNode }) {
         }
 
         if (role === "member") {
-          router.replace("/user/package")
+          router.replace("/user/home")
           return
         }
       } catch {

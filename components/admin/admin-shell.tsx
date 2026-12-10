@@ -110,7 +110,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     if (authState.status === "signed-out") {
       router.replace(`/admin/auth/login?next=${encodeURIComponent(pathname)}`)
     } else if (authState.role !== "admin") {
-      router.replace("/user/package")
+      router.replace("/user/home")
     }
   }, [authState, isAuthRoute, pathname, router])
 
