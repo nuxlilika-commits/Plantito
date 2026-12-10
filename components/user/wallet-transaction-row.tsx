@@ -54,11 +54,13 @@ const activityVisual: Record<
 
 export function WalletTransactionRow({
   item,
+  displayLabel,
   hidden = false,
   embedded = false,
   onSelect,
 }: {
   item: WalletActivity
+  displayLabel?: string
   hidden?: boolean
   /** Flat row for lists inside a shared card. */
   embedded?: boolean
@@ -81,7 +83,7 @@ export function WalletTransactionRow({
 
       <div className="min-w-0 flex-1 space-y-0.5 text-left">
         <p className="truncate text-sm font-semibold text-slate-100">
-          {item.label}
+          {displayLabel ?? item.label}
         </p>
         <p className="truncate text-xs text-slate-500">
           {format(parseISO(item.at), "d MMMM yyyy")}

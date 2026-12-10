@@ -14,7 +14,6 @@ import { ProfileChromeHeader } from "@/components/user/profile-chrome-header"
 import { ProfilePortfolioChart } from "@/components/user/profile-portfolio-chart"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { useWalletState } from "@/hooks/use-wallet-state"
-import { accountStatusMeta } from "@/lib/mock/account"
 import { cn } from "cn"
 
 function formatMemberSince(iso: string) {
@@ -75,14 +74,7 @@ export default function ProfilePage() {
     )
   }
 
-  const meta = accountStatusMeta[account.status]
   const memberSince = formatMemberSince(account.joinedAt)
-  const statusCta =
-    account.status === "inactive"
-      ? { href: "/user/package", label: "Open Plans" }
-      : account.status === "suspended"
-        ? { href: "/user/service-center", label: "Get help" }
-        : null
 
   return (
     <UserPageFrame
@@ -125,18 +117,6 @@ export default function ProfilePage() {
             </p>
 
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-medium ring-1",
-                  meta.badgeClass,
-                )}
-              >
-                <span
-                  aria-hidden
-                  className={cn("size-1.5 rounded-full", meta.dotClass)}
-                />
-                {meta.label}
-              </span>
               {memberSince ? (
                 <span className="text-[11px] text-slate-500">
                   Since {memberSince}
@@ -151,32 +131,6 @@ export default function ProfilePage() {
           earnings={account.earnings}
           transactions={account.transactions}
         />
-
-        {statusCta ? (
-          <div className="rounded-xl bg-slate-800/70 px-4 py-3">
-            <span
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-medium ring-1",
-                meta.badgeClass,
-              )}
-            >
-              <span
-                aria-hidden
-                className={cn("size-1.5 rounded-full", meta.dotClass)}
-              />
-              {meta.label}
-            </span>
-            <p className="mt-2 text-xs leading-relaxed text-slate-400">
-              {meta.description}
-            </p>
-            <Link
-              href={statusCta.href}
-              className="mt-3 inline-flex text-xs font-semibold text-lime-300 hover:text-lime-200"
-            >
-              {statusCta.label} →
-            </Link>
-          </div>
-        ) : null}
 
         <nav
           aria-label="Account"

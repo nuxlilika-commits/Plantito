@@ -10,7 +10,6 @@ import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { WalletTransactionRow } from "@/components/user/wallet-transaction-row"
 import { useMemberPlant } from "@/components/user/member-plant-context"
-import { useMemberStatus } from "@/components/user/member-status-context"
 import { useSharedResource } from "@/hooks/use-shared-resource"
 import { useWalletState } from "@/hooks/use-wallet-state"
 import type { WalletActivity } from "@/lib/mock/wallet"
@@ -32,10 +31,7 @@ const pesoWholeFormatter = new Intl.NumberFormat("en-PH", {
   maximumFractionDigits: 0,
 })
 
-function getPortfolioTotals(
-  transactions: WalletActivity[],
-  walletEarnings: number,
-) {
+function getPortfolioTotals(transactions: WalletActivity[]) {
   const completed = transactions.filter(
     (item) => item.status === "completed" && Number.isFinite(item.amount),
   )
@@ -50,32 +46,70 @@ function getPortfolioTotals(
     return total + amount
   }, 0)
 
-  const claimedEarnings = completed.reduce(
-    (total, item) =>
-      item.kind === "earning" ? total + Math.max(0, item.amount) : total,
-    0,
-  )
+  const earnings = completed.reduce((total, item) => {
+    if (item.kind !== "earning") return total
+    const investedAmount = item.details?.investedAmount
+    if (typeof investedAmount !== "number" || !Number.isFinite(investedAmount)) {
+      return total
+    }
+    return total + Math.max(0, item.amount - investedAmount)
+  }, 0)
 
-  return {
-    invested,
-    earnings: Math.max(walletEarnings, claimedEarnings),
+  return { invested, earnings }
+}
+
+function getHomeActivityLabel(item: WalletActivity) {
+  const fallbackName =
+    item.label.replace(/\s+(harvest|deposit|withdrawal)$/i, "").trim() ||
+    item.label
+  const name =
+    item.details?.packageName?.trim() ||
+    item.details?.method?.trim() ||
+    fallbackName
+
+  switch (item.kind) {
+    case "earning":
+      return `Harvest claimed · ${name}`
+    case "package":
+      return `Plan started · ${name}`
+    case "deposit":
+      return item.status === "pending"
+        ? `Deposit pending · ${name}`
+        : item.status === "rejected"
+          ? `Deposit rejected · ${name}`
+          : `Deposit received · ${name}`
+    case "withdrawal":
+      return item.status === "pending"
+        ? `Withdrawal requested · ${name}`
+        : item.status === "rejected"
+          ? `Withdrawal rejected · ${name}`
+          : `Withdrawal sent · ${name}`
   }
 }
 
 export default function UserHomePage() {
   const { wallet, loading: walletLoading, error: walletError } = useWalletState()
   const { plant, error: plantError } = useMemberPlant()
-  const { status } = useMemberStatus()
   const { data: market } = useSharedResource(plantMarketResource)
 
+  const firstName = wallet?.memberName?.trim().split(/\s+/)[0] || "Member"
   const recent = wallet?.transactions.slice(0, 4) ?? []
   const sessions = plant?.activeSessions ?? []
   const primarySession = sessions[0] ?? null
   const claimableCount = plant?.harvestClaimableCount ?? 0
   const claimableAmount = plant?.harvestClaimableAmount ?? 0
   const planProgress = Math.round((primarySession?.progress ?? 0) * 100)
+  const homeSubtitle = plantError
+    ? "Garden updates are temporarily unavailable."
+    : !plant
+      ? "Checking on your garden..."
+      : claimableCount > 0
+        ? `${claimableCount} plan${claimableCount === 1 ? "" : "s"} ready to harvest.`
+        : primarySession
+          ? `${primarySession.purchase.packageName} is growing.`
+          : "Choose a plan to start growing your garden."
   const portfolioTotals = useMemo(
-    () => getPortfolioTotals(wallet?.transactions ?? [], wallet?.earnings ?? 0),
+    () => getPortfolioTotals(wallet?.transactions ?? []),
     [wallet],
   )
 
@@ -108,22 +142,17 @@ export default function UserHomePage() {
         />
       }
     >
-      <HomePromoCarousel boards={promoBoards} />
-
-      {status === "inactive" ? (
-        <p
-          className="rounded-2xl bg-amber-300/15 px-4 py-3 text-sm text-amber-200 ring-1 ring-amber-300/25"
-          role="status"
-        >
-          Your account is inactive until you start a plan.{" "}
-          <Link
-            href="/user/package"
-            className="font-semibold text-amber-100 underline-offset-2 hover:underline"
-          >
-            Browse plans
-          </Link>
+      <section aria-label="Welcome">
+        <h1 className="text-xl font-semibold leading-tight tracking-tight text-slate-50">
+          <span className="text-lime-300">Welcome back,</span>{" "}
+          {firstName}!
+        </h1>
+        <p className="mt-1 text-sm text-slate-400">
+          {homeSubtitle}
         </p>
-      ) : null}
+      </section>
+
+      <HomePromoCarousel boards={promoBoards} />
 
       {!plantError && (claimableCount > 0 || primarySession) ? (
         <section aria-label="Active plan">
@@ -275,7 +304,12 @@ export default function UserHomePage() {
         ) : (
           <ul className="overflow-hidden rounded-2xl bg-slate-800/55">
             {recent.map((item) => (
-              <WalletTransactionRow key={item.id} item={item} embedded />
+              <WalletTransactionRow
+                key={item.id}
+                item={item}
+                displayLabel={getHomeActivityLabel(item)}
+                embedded
+              />
             ))}
           </ul>
         )}

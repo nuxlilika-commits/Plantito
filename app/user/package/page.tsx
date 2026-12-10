@@ -9,7 +9,7 @@ import {
   useState,
 } from "react"
 import { useRouter } from "next/navigation"
-import { Gauge } from "lucide-react"
+import { Gauge, Search } from "lucide-react"
 import { toast } from "sonner"
 
 import { PlantMatureImage } from "@/components/plants/PlantMatureImage"
@@ -83,15 +83,8 @@ function PlantPackageCard({
   const promo = pkg?.notes?.trim() || ""
 
   return (
-    <article
-      className={cn(
-        "overflow-hidden rounded-[1.5rem] bg-slate-800 shadow-[0_10px_28px_rgba(31,44,28,0.12)] ring-1 transition-[ring-color,transform,box-shadow] duration-200",
-        promo
-          ? "ring-amber-500/45 hover:ring-amber-500/65"
-          : "ring-slate-700/80 hover:ring-slate-600",
-      )}
-    >
-      <div className="relative min-h-[13.5rem] overflow-hidden bg-gradient-to-br from-[#334b2b] via-[#172115] to-[#0d140c]">
+    <article className="overflow-hidden bg-transparent shadow-[0_10px_28px_rgba(31,44,28,0.12)]">
+      <div className="relative min-h-[10.5rem] overflow-hidden bg-gradient-to-br from-[#334b2b] via-[#172115] to-[#0d140c]">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_75%_45%,rgba(163,230,53,0.18),transparent_58%)]"
@@ -104,13 +97,13 @@ function PlantPackageCard({
           species={board.species}
           className="absolute right-2 bottom-0 z-0 h-[92%] w-auto max-w-[57%] drop-shadow-[0_12px_22px_rgba(0,0,0,0.35)]"
           loading={imageLoading}
-          sizes="240px"
+          sizes="120px"
         />
         <div
           aria-hidden
           className="absolute inset-0 z-10 bg-gradient-to-r from-[#10170f]/95 via-[#10170f]/75 to-transparent"
         />
-        <div className="relative z-20 flex min-h-[13.5rem] w-full flex-col items-start justify-between gap-4 p-4">
+        <div className="relative z-20 flex min-h-[10.5rem] w-full flex-col items-start justify-between gap-4 p-3">
           <div className="max-w-[65%]">
             {promo ? (
               <p className="text-[10px] font-semibold tracking-[0.16em] text-[#c7e4a5] uppercase">
@@ -132,30 +125,14 @@ function PlantPackageCard({
         </div>
       </div>
 
-      <div className="space-y-3 px-4 pt-3 pb-4">
-        {metrics && pkg ? (
-          <p className="text-[13px] leading-relaxed text-slate-300">
-            <span className="font-semibold tabular-nums text-slate-50">
-              {pesoFormatter.format(metrics.price)}
-            </span>
-            {" will become "}
-            <span className="font-semibold tabular-nums text-lime-400">
-              {pesoFormatter.format(metrics.harvest)}
-            </span>
-            {" in "}
-            <span className="font-semibold tabular-nums text-cyan-300">
-              {formatDuration(metrics.durationMinutes)}
-            </span>
-          </p>
-        ) : null}
-
+      <div className="space-y-2">
         {!investmentRunning && pkg && metrics ? (
           <Button
             type="button"
             size="sm"
             disabled={!canStart || !affordable}
             className={cn(
-              "h-11 w-full rounded-xl text-[14px] font-semibold tracking-wide disabled:!cursor-not-allowed disabled:opacity-100",
+              "h-9 w-full rounded-none text-[13px] font-semibold tracking-wide disabled:!cursor-not-allowed disabled:opacity-100",
               affordable
                 ? "bg-lime-400 text-slate-950 hover:bg-lime-300 disabled:!bg-slate-700 disabled:!text-slate-400"
                 : "bg-slate-700 text-slate-300 ring-1 ring-slate-600",
@@ -328,6 +305,7 @@ export default function PackagePage() {
   const [pendingPackage, setPendingPackage] = useState<WateringPackage | null>(
     null,
   )
+  const [searchQuery, setSearchQuery] = useState("")
   const [investAmount, setInvestAmount] = useState(MIN_PACKAGE_PRICE)
   const [investDraft, setInvestDraft] = useState(String(MIN_PACKAGE_PRICE))
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -519,6 +497,14 @@ export default function PackagePage() {
     showActivePlan && activeBoard
       ? ranked.items.filter((board) => board.species.id !== activeBoard.species.id)
       : ranked.items
+  const normalizedSearchQuery = searchQuery.trim().toLowerCase()
+  const filteredBoards = normalizedSearchQuery
+    ? listedBoards.filter(
+        (board) =>
+          board.species.name.toLowerCase().includes(normalizedSearchQuery) ||
+          board.pkg?.name.toLowerCase().includes(normalizedSearchQuery),
+      )
+    : listedBoards
 
   return (
     <UserPageFrame
@@ -563,27 +549,51 @@ export default function PackagePage() {
               </p>
             </div>
           ) : listedBoards.length === 0 ? null : (
-            <ul className="space-y-3">
-              {listedBoards.map((board, index) => {
-                return (
-                  <li key={board.species.id}>
-                    <PlantPackageCard
-                      board={board}
-                      canStart={
-                        canPerformActions &&
-                        !investmentRunning &&
-                        !walletLoading &&
-                        !walletError
-                      }
-                      investmentRunning={investmentRunning}
-                      balance={balance}
-                      imageLoading={index < 3 ? "eager" : "lazy"}
-                      onStart={openConfirm}
-                    />
-                  </li>
-                )
-              })}
-            </ul>
+            <div className="space-y-3">
+              <div className="relative">
+                <Search
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500"
+                />
+                <Input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Search plants or plans"
+                  aria-label="Search plants or plans"
+                  className="h-11 rounded-xl border-slate-700 bg-slate-900/60 py-2.5 pr-3 pl-9 text-slate-100 placeholder:text-slate-500 focus-visible:border-slate-600 focus-visible:ring-0"
+                />
+              </div>
+
+              {filteredBoards.length === 0 ? (
+                <p
+                  className="rounded-2xl bg-slate-800/50 px-4 py-6 text-center text-sm text-slate-400"
+                  role="status"
+                >
+                  No plants or plans match “{searchQuery.trim()}”.
+                </p>
+              ) : (
+                <ul className="grid grid-cols-2 gap-3">
+                  {filteredBoards.map((board, index) => (
+                    <li key={board.species.id} className="min-w-0">
+                      <PlantPackageCard
+                        board={board}
+                        canStart={
+                          canPerformActions &&
+                          !investmentRunning &&
+                          !walletLoading &&
+                          !walletError
+                        }
+                        investmentRunning={investmentRunning}
+                        balance={balance}
+                        imageLoading={index < 3 ? "eager" : "lazy"}
+                        onStart={openConfirm}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </div>
       )}
