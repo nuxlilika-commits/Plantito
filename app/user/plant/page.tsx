@@ -1,350 +1,232 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import Image from "next/image"
+import { useReducedMotion, motion } from "motion/react"
+import { ArrowLeft, ArrowRight, Sprout } from "lucide-react"
 import { toast } from "sonner"
 
-import {
-  ClaimBubblesLayer,
-  type ClaimBubbleResult,
-} from "@/components/plants/ClaimBubblesLayer"
 import { PlantMatureImage } from "@/components/plants/PlantMatureImage"
-import {
-  Carousel,
-  CarouselContent,
-  CarouselItem,
-  type CarouselApi,
-} from "@/components/ui/carousel"
 import { useMemberPlant } from "@/components/user/member-plant-context"
-import { cancelHarvestNotification } from "@/lib/harvest-notifications"
-import { claimPlantEarnings } from "@/lib/supabase/data"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
+import { useSharedResource } from "@/hooks/use-shared-resource"
+import { cancelHarvestNotification } from "@/lib/harvest-notifications"
+import { gardenResource } from "@/lib/member-data-warm"
 import { formatCountdown } from "@/lib/mock/plant"
-import type { PlantSpecies } from "@/lib/mock/plant-species"
-import { cn } from "cn"
+import { claimPlantEarnings } from "@/lib/supabase/data"
 
-/** Backdrop plant name — sized to the container so long names stay centered and fully visible. */
-function PlantNameWatermark({
-  name,
-  className,
-}: {
-  name: string
-  className?: string
-}) {
-  const chars = Math.max(name.trim().length, 4)
-  return (
-    <p
-      aria-hidden
-      className={cn(
-        "pointer-events-none absolute inset-x-0 top-[12%] z-0 flex justify-center px-4",
-        className,
-      )}
-    >
-      <span
-        className="max-w-full text-center leading-none font-black tracking-[-0.04em] text-slate-100/[0.08] uppercase select-none whitespace-nowrap"
-        style={{
-          fontSize: `min(5rem, calc((100cqw - 2.5rem) / ${chars} / 0.75))`,
-        }}
-      >
-        {name}
-      </span>
-    </p>
-  )
-}
+import styles from "./garden.module.css"
 
-/** Browse mature forms while idle — only nearby slides load eagerly. */
-function PlantIdleAlbum({
-  species,
-  initialId,
-}: {
-  species: PlantSpecies[]
-  initialId?: number | null
-}) {
-  const [api, setApi] = useState<CarouselApi>()
-  const [index, setIndex] = useState(0)
-  const selected = species[index] ?? species[0]
-
-  useEffect(() => {
-    if (!api) return
-    const sync = () => setIndex(api.selectedScrollSnap())
-    sync()
-    api.on("select", sync)
-    api.on("reInit", sync)
-    return () => {
-      api.off("select", sync)
-      api.off("reInit", sync)
-    }
-  }, [api])
-
-  useEffect(() => {
-    if (!api || initialId == null) return
-    const start = species.findIndex((plant) => plant.id === initialId)
-    if (start >= 0) api.scrollTo(start, true)
-  }, [api, initialId, species])
-
-  if (!selected) return null
-
-  return (
-    <div className="@container relative z-0 flex min-h-0 flex-1 flex-col overflow-hidden">
-      <PlantNameWatermark
-        name={selected.name}
-        className="transition-opacity duration-300"
-      />
-      <span className="sr-only">
-        Browsing plants. {selected.name} selected.
-      </span>
-
-      <div className="relative z-[1] min-h-0 flex-1">
-        <Carousel
-          opts={{
-            align: "center",
-            loop: species.length > 1,
-            skipSnaps: false,
-          }}
-          setApi={setApi}
-          className="absolute inset-0 [&_[data-slot=carousel-content]]:h-full"
-        >
-          <CarouselContent className="-ml-0 h-full items-stretch">
-            {species.map((plant, slideIndex) => {
-              const active = slideIndex === index
-              const nearby = Math.abs(slideIndex - index) <= 1
-              return (
-                <CarouselItem
-                  key={plant.id}
-                  className="h-full basis-[92%] pl-0 sm:basis-[86%]"
-                >
-                  <div
-                    className={cn(
-                      "flex h-full w-full items-end justify-center px-1 pb-0 pt-0 transition-[transform,opacity] duration-300 ease-out",
-                      active
-                        ? "scale-100 opacity-100"
-                        : "scale-[0.9] opacity-40",
-                    )}
-                  >
-                    {nearby || active ? (
-                      <PlantMatureImage
-                        species={plant}
-                        className="h-full max-h-full w-auto max-w-[min(100%,28rem)] drop-shadow-[0_18px_32px_rgba(31,44,28,0.28)]"
-                        loading={slideIndex === index ? "eager" : "lazy"}
-                        sizes="(max-width: 430px) 92vw, 420px"
-                      />
-                    ) : (
-                      <div
-                        aria-hidden
-                        className="h-full max-h-full w-[min(100%,28rem)]"
-                      />
-                    )}
-                  </div>
-                </CarouselItem>
-              )
-            })}
-          </CarouselContent>
-        </Carousel>
-      </div>
-
-      {species.length > 1 ? (
-        <div
-          className="relative z-10 flex shrink-0 items-center justify-center gap-1.5 px-4 pb-1 pt-2"
-          role="tablist"
-          aria-label="Plant album"
-        >
-          {species.map((plant, dotIndex) => (
-            <button
-              key={plant.id}
-              type="button"
-              role="tab"
-              aria-selected={dotIndex === index}
-              aria-label={`Show ${plant.name}`}
-              className={cn(
-                "size-2 rounded-full transition-[width,background-color] duration-200",
-                dotIndex === index
-                  ? "w-5 bg-lime-300"
-                  : "bg-slate-500/70 hover:bg-slate-400",
-              )}
-              onClick={() => api?.scrollTo(dotIndex)}
-            />
-          ))}
-        </div>
-      ) : null}
-    </div>
-  )
-}
+const beds = [
+  { x: 23, y: 40, pathX: 39 },
+  { x: 77, y: 40, pathX: 61 },
+  { x: 23, y: 65, pathX: 39 },
+  { x: 77, y: 65, pathX: 61 },
+]
+const gate = { x: 50, y: 86 }
+const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" })
 
 export default function PlantPage() {
-  const router = useRouter()
-  const { plant: growth, error } = useMemberPlant()
+  const { plant, error, refresh } = useMemberPlant()
+  const history = useSharedResource(gardenResource)
+  const reduceMotion = useReducedMotion()
+  const [section, setSection] = useState(0)
+  const [position, setPosition] = useState(gate)
+  const [destination, setDestination] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [claiming, setClaiming] = useState(false)
+  const [claimedIds, setClaimedIds] = useState<Set<string>>(() => new Set())
 
-  const handleClaimBubble = useCallback(
-    async (purchaseId: string): Promise<ClaimBubbleResult> => {
-      try {
-        const amount = await claimPlantEarnings(purchaseId)
-        void cancelHarvestNotification(purchaseId)
-        const formatted = new Intl.NumberFormat("en-PH", {
-          style: "currency",
-          currency: "PHP",
-          maximumFractionDigits: 0,
-        }).format(amount)
-        toast.success("Harvest claimed", {
-          description: `${formatted} added to your earnings balance.`,
-          action: {
-            label: "Reinvest",
-            onClick: () => router.push("/user/package"),
-          },
-        })
-        return { ok: true as const, amount }
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Unable to claim harvest."
-        toast.error(message)
-        return { ok: false as const, message: "Unavailable" }
-      }
-    },
-    [router],
-  )
-
-  const albumSpecies = useMemo(() => {
-    if (!growth) return []
-    return [...growth.species].sort(
-      (left, right) =>
-        (left.sortOrder ?? left.unlockLevel) -
-          (right.sortOrder ?? right.unlockLevel) || left.id - right.id,
-    )
-  }, [growth])
-
-  if (error) return <p role="alert" className="p-4 text-rose-300">{error}</p>
-  if (!growth) {
-    return (
-      <div className="flex min-h-full items-center justify-center text-sm text-slate-500">
-        Loading plant…
-      </div>
-    )
+  if (!plant) {
+    return <p role={error ? "alert" : "status"} className="p-4">{error ?? "Loading garden…"}</p>
   }
 
-  const primarySession = growth.activeSessions[0] ?? null
-  const otherSessions = growth.activeSessions.slice(1)
-  const harvestReady = growth.bubbles.length > 0
-  const current = growth.currentSpecies
-  const showIdleAlbum = !primarySession && !harvestReady && albumSpecies.length > 0
+  const purchases = new Map((history.data ?? []).map((purchase) => [purchase.id, purchase]))
+  const growing = new Map(plant.activeSessions.map((session) => [session.purchase.id, session]))
+  const harvests = new Map(plant.bubbles.map((bubble) => [bubble.purchaseId, bubble]))
+  for (const { purchase } of plant.activeSessions) {
+    if (!purchases.has(purchase.id)) {
+      purchases.set(purchase.id, {
+        id: purchase.id, name: purchase.packageName, purchasedAt: purchase.purchasedAt,
+        imageUrl: null, completed: false,
+      })
+    }
+  }
+  for (const bubble of plant.bubbles) {
+    if (!purchases.has(bubble.purchaseId)) {
+      purchases.set(bubble.purchaseId, {
+        id: bubble.purchaseId, name: bubble.label, purchasedAt: "",
+        imageUrl: null, completed: false,
+      })
+    }
+  }
 
-  if (!current && !showIdleAlbum) {
-    return <p className="p-4 text-slate-400">No plant is available for your account.</p>
+  const plants = [...purchases.values()].sort((a, b) =>
+    a.purchasedAt.localeCompare(b.purchasedAt) || a.id.localeCompare(b.id),
+  )
+  const readyIndex = plants.findIndex(({ id, completed }) =>
+    !completed && !claimedIds.has(id) && harvests.has(id),
+  )
+  const lastSection = Math.max(0, Math.ceil(plants.length / beds.length) - 1)
+  const currentSection = Math.min(section, lastSection)
+  const visiblePlants = plants.slice(currentSection * beds.length, (currentSection + 1) * beds.length)
+  const selected = selectedId ? visiblePlants.find(({ id }) => id === selectedId) : undefined
+  const completed = Boolean(selected && (selected.completed || claimedIds.has(selected.id)))
+  const active = selected && !completed ? growing.get(selected.id) : undefined
+  const harvest = selected && !completed ? harvests.get(selected.id) : undefined
+
+  function walkTo(index: number, id: string, fromGate = false) {
+    const bed = beds[index]
+    setSelectedId(null)
+    if (fromGate) setPosition(gate)
+    if (reduceMotion) {
+      setPosition({ x: bed.pathX, y: bed.y })
+      setSelectedId(id)
+      return
+    }
+    setDestination({ id, x: bed.pathX, y: bed.y })
+  }
+
+  function changeSection(next: number) {
+    setSection(next)
+    setSelectedId(null)
+    setPosition(gate)
+  }
+
+  async function claim(id: string) {
+    setClaiming(true)
+    try {
+      const amount = await claimPlantEarnings(id)
+      setClaimedIds((ids) => new Set(ids).add(id))
+      void cancelHarvestNotification(id)
+      toast.success("Harvest claimed", {
+        description: `${peso.format(amount)} added to your earnings balance.`,
+      })
+      await Promise.all([refresh({ sync: true }), history.refresh({ force: true })])
+    } catch (claimError) {
+      toast.error(claimError instanceof Error ? claimError.message : "Unable to claim harvest.")
+      void refresh({ sync: true })
+    } finally {
+      setClaiming(false)
+    }
   }
 
   return (
-    <UserPageFrame
-      gap="md"
-      bodyClassName="min-h-0 overflow-hidden"
-      header={
-        <UserPageHeader hideAvatar flush showBottomRule />
-      }
-    >
-      {otherSessions.length > 0 ? (
-        <div className="shrink-0 space-y-2">
-          <p className="text-xs font-medium tracking-[0.14em] text-slate-500 uppercase">
-            Also growing
-          </p>
-          <ul className="space-y-2">
-            {otherSessions.map((session) => {
-              return (
-                <li
-                  key={session.purchase.id}
-                  className="flex items-center justify-between gap-3 rounded-xl bg-slate-800 px-3 py-2.5 ring-1 ring-slate-700"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-slate-100">
-                      {session.purchase.packageName}
-                    </p>
-                    <p className="text-xs text-slate-400">Growing</p>
-                  </div>
-                  <p className="shrink-0 font-mono text-sm tabular-nums text-cyan-400">
-                    {formatCountdown(session.remainingMs)}
-                  </p>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      ) : null}
-
-      <section
-        aria-label="Your plant"
-        className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-[1.75rem] bg-slate-800"
-      >
-        <span className="sr-only">
-          {showIdleAlbum ? "Plant album" : current?.name}
-        </span>
-
-        {showIdleAlbum ? (
-          <PlantIdleAlbum
-            species={albumSpecies}
-            initialId={current?.id ?? null}
-          />
-        ) : current ? (
-          <div className="@container relative z-0 flex min-h-0 flex-1 items-end justify-center overflow-hidden px-2 pb-0 pt-1">
-            <PlantNameWatermark name={current.name} />
-            <div className="plant-growth relative z-[1] h-full max-h-full w-full max-w-[min(100%,28rem)]">
-              <div className="relative flex h-full w-full items-end justify-center">
-                <PlantMatureImage
-                  species={current}
-                  className="h-full w-auto max-w-full drop-shadow-[0_18px_32px_rgba(31,44,28,0.28)]"
-                  loading="eager"
-                  sizes="(max-width: 430px) 96vw, 420px"
-                />
-                <ClaimBubblesLayer
-                  bubbles={growth.bubbles}
-                  onClaim={handleClaimBubble}
-                />
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        <div className="relative z-20 mt-auto shrink-0 space-y-3 px-4 pt-2 pb-5">
-          {harvestReady ? (
-            <p
-              className="rounded-xl bg-lime-400 px-3 py-3 text-center text-[15px] font-semibold text-slate-950"
-              role="status"
-            >
-              Tap a bubble to claim your harvest
-            </p>
-          ) : primarySession ? (
-            <div className="space-y-2 rounded-xl bg-slate-950/70 px-3 py-3 ring-1 ring-slate-700">
-              <div className="flex items-center justify-between gap-2 text-sm">
-                <p className="text-slate-400">Plan progress</p>
-                <p className="font-mono tabular-nums text-slate-200">
-                  {Math.round(primarySession.progress * 100)}%
-                </p>
-              </div>
-              <div
-                className="relative h-3 overflow-hidden rounded-full bg-slate-900"
-                role="progressbar"
-                aria-valuenow={Math.round(primarySession.progress * 100)}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label="Plan progress"
-              >
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-lime-400 transition-[width] duration-700 ease-out"
-                  style={{ width: `${primarySession.progress * 100}%` }}
-                />
-              </div>
-              <p className="truncate text-xs text-slate-500">
-                {primarySession.purchase.packageName} ·{" "}
-                {formatCountdown(primarySession.remainingMs)}
-              </p>
-            </div>
-          ) : (
-            <Link
-              href="/user/package"
-              className="flex h-12 items-center justify-center rounded-xl bg-lime-400 text-[15px] font-semibold text-slate-950 transition-colors hover:bg-lime-300"
-            >
-              Choose a plant to grow
-            </Link>
+    <UserPageFrame header={<UserPageHeader hideAvatar flush showBottomRule />}>
+      <div className="mx-auto w-full max-w-lg space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-semibold">My Garden</h1>
+          {readyIndex >= 0 && (
+            <button type="button" className={styles.sectionButton} disabled={Boolean(destination) || claiming}
+              onClick={() => {
+                const next = Math.floor(readyIndex / beds.length)
+                setSection(next)
+                walkTo(readyIndex % beds.length, plants[readyIndex].id, next !== currentSection)
+              }}>
+              Find harvest
+            </button>
           )}
         </div>
-      </section>
+        <section className={styles.garden} aria-label="Walkable garden">
+          <Link href="/user/package" className={styles.nursery}>Nursery</Link>
+          {beds.map((bed, index) => {
+            const purchase = visiblePlants[index]
+            const coordinate = { left: `${bed.x}%`, top: `${bed.y}%` }
+            if (!purchase) return null
+            const species = plant.species.find(({ name }) => name === purchase.name)
+            const ready = !purchase.completed && !claimedIds.has(purchase.id) && harvests.has(purchase.id)
+            return (
+              <button
+                type="button"
+                key={purchase.id}
+                disabled={Boolean(destination) || claiming}
+                onClick={() => walkTo(index, purchase.id)}
+                aria-label={ready ? `${purchase.name}, harvest ready` : purchase.name}
+                aria-pressed={purchase.id === selectedId}
+                className={styles.bed}
+                style={coordinate}
+              >
+                <PlantMatureImage
+                  species={{
+                    name: purchase.name,
+                    skin: species?.skin ?? "Sprout",
+                    imageUrl: purchase.imageUrl || species?.imageUrl || undefined,
+                  }}
+                  className={styles.plant}
+                />
+                {ready && <span className={styles.ready}>Ready</span>}
+                <span className={styles.plantName}>{purchase.name}</span>
+              </button>
+            )
+          })}
+          <motion.div
+            aria-hidden
+            className={styles.gardener}
+            initial={false}
+            animate={destination ? {
+              left: [`${position.x}%`, "50%", "50%", `${destination.x}%`],
+              top: [`${position.y}%`, `${position.y}%`, `${destination.y}%`, `${destination.y}%`],
+            } : { left: `${position.x}%`, top: `${position.y}%` }}
+            transition={destination ? { duration: 0.85, times: [0, 0.23, 0.77, 1], ease: "linear" } : { duration: 0 }}
+            onAnimationComplete={() => {
+              if (!destination) return
+              setPosition({ x: destination.x, y: destination.y })
+              setSelectedId(destination.id)
+              setDestination(null)
+            }}
+          >
+            <Image
+              src="/garden/gardener.webp"
+              alt=""
+              width={120}
+              height={180}
+              className={destination ? styles.walking : undefined}
+            />
+          </motion.div>
+        </section>
+
+        {lastSection > 0 && (
+          <nav className="flex items-center justify-between" aria-label="Garden sections">
+            <button type="button" aria-label="Previous garden section" className={styles.sectionButton}
+              disabled={currentSection === 0 || Boolean(destination) || claiming}
+              onClick={() => changeSection(currentSection - 1)}><ArrowLeft size={18} /></button>
+            <span className="text-sm">Garden {currentSection + 1} of {lastSection + 1}</span>
+            <button type="button" aria-label="Next garden section" className={styles.sectionButton}
+              disabled={currentSection === lastSection || Boolean(destination) || claiming}
+              onClick={() => changeSection(currentSection + 1)}><ArrowRight size={18} /></button>
+          </nav>
+        )}
+
+        {selected ? (
+          <div className={styles.details} aria-label={`${selected.name} details`}>
+            <div>
+              <h2 className="font-semibold">{selected.name}</h2>
+              <p className="text-sm text-emerald-900">
+                {harvest ? "Harvest ready" : active ? `Growing · ${formatCountdown(active.remainingMs)}` : completed ? "Harvested" : "No harvest available"}
+              </p>
+            </div>
+            {harvest && (
+              <button type="button" className={styles.claim} disabled={claiming}
+                onClick={() => void claim(harvest.purchaseId)}>
+                {claiming ? "Claiming…" : `Claim ${peso.format(harvest.amount)}`}
+              </button>
+            )}
+          </div>
+        ) : (
+          <p className="flex items-center gap-2 text-sm text-slate-300">
+            <Sprout size={16} aria-hidden />
+            {plants.length ? "Tap a plant to walk over and check it." : history.data ? "Visit the nursery to start your first plant plan." : "Loading your plants…"}
+          </p>
+        )}
+        {history.error && (
+          <p role="alert" className="text-sm text-rose-300">
+            Unable to load garden history.{" "}
+            <button type="button" className="underline" onClick={() => void history.refresh({ force: true })}>Retry</button>
+          </p>
+        )}
+      </div>
     </UserPageFrame>
   )
 }

@@ -696,6 +696,41 @@ export async function loadPackagePopularity(): Promise<Record<string, number>> {
   }
 }
 
+export async function loadGardenPurchases() {
+  const { supabase, userId } = await getAuthenticatedUserId()
+  const purchases: {
+    id: string
+    name: string
+    imageUrl: string | null
+    purchasedAt: string
+    completed: boolean
+  }[] = []
+  const pageSize = 200
+
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from("plant_purchases")
+      .select("id, package_name, image_url, purchased_at, status")
+      .eq("user_id", userId)
+      .in("status", ["growing", "harvestable", "completed"])
+      .order("purchased_at")
+      .order("id")
+      .range(offset, offset + pageSize - 1)
+
+    raiseIfError(error)
+    for (const row of data ?? []) {
+      purchases.push({
+        id: row.id,
+        name: row.package_name,
+        imageUrl: row.image_url,
+        purchasedAt: row.purchased_at,
+        completed: row.status === "completed",
+      })
+    }
+    if (!data || data.length < pageSize) return purchases
+  }
+}
+
 type MemberPlantLoadResult = {
   snapshot: MemberPlantSnapshot
   species: PlantSpecies[]
