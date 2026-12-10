@@ -4,10 +4,17 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { isSameDay, parseISO } from "date-fns"
-import { CalendarDays, ChevronLeft, ChevronRight, Search, X } from "lucide-react"
+import { CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import {
   Popover,
@@ -19,7 +26,7 @@ import { UserPageHeader } from "@/components/user/user-page-header"
 import { WalletTransactionDetailDrawer } from "@/components/user/wallet-transaction-detail-drawer"
 import { WalletTransactionRow } from "@/components/user/wallet-transaction-row"
 import { useWalletTransactions } from "@/hooks/use-wallet-transactions"
-import type { WalletActivity } from "@/lib/mock/wallet"
+import type { WalletActivity, WalletActivityKind } from "@/lib/mock/wallet"
 import { cn } from "cn"
 
 const PAGE_SIZE = 8
@@ -39,12 +46,16 @@ function TransactionContent() {
   const [query, setQuery] = useState("")
   const [selectedDate, setSelectedDate] = useState<Date | undefined>()
   const [dateOpen, setDateOpen] = useState(false)
+  const [kindFilter, setKindFilter] = useState<WalletActivityKind | "all">("all")
   const [selected, setSelected] = useState<WalletActivity | null>(null)
 
   const filtered = useMemo(() => {
     if (!transactions) return []
     const needle = query.trim().toLowerCase()
     return transactions.filter((item) => {
+      if (kindFilter !== "all" && item.kind !== kindFilter) {
+        return false
+      }
       if (selectedDate && !isSameDay(parseISO(item.at), selectedDate)) {
         return false
       }
@@ -55,7 +66,7 @@ function TransactionContent() {
         item.status.toLowerCase().includes(needle)
       )
     })
-  }, [transactions, query, selectedDate])
+  }, [transactions, query, selectedDate, kindFilter])
 
   const totalPages = useMemo(() => {
     if (filtered.length === 0) return 1
@@ -99,6 +110,11 @@ function TransactionContent() {
   function onDateSelect(date: Date | undefined) {
     setSelectedDate(date)
     setDateOpen(false)
+    setPage(1)
+  }
+
+  function onKindFilterChange(value: string) {
+    setKindFilter(value as WalletActivityKind | "all")
     setPage(1)
   }
 
@@ -153,7 +169,7 @@ function TransactionContent() {
               className={cn(
                 "h-11 rounded-xl border-slate-700 bg-slate-900/60 py-2.5 pl-9 text-slate-100 placeholder:text-slate-500",
                 "focus-visible:border-slate-600 focus-visible:ring-0",
-                selectedDate ? "pr-20" : "pr-11",
+                selectedDate ? "pr-24" : kindFilter !== "all" ? "pr-20" : "pr-11",
               )}
             />
             <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5">
@@ -169,6 +185,39 @@ function TransactionContent() {
                   <X className="size-3.5" aria-hidden />
                 </Button>
               ) : null}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Filter transactions"
+                    aria-pressed={kindFilter !== "all"}
+                    className={cn(
+                      "size-8 text-slate-400 hover:bg-slate-800 hover:text-slate-100",
+                      kindFilter !== "all" && "text-cyan-300 hover:text-cyan-200",
+                    )}
+                  >
+                    <Filter className="size-4" aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  sideOffset={8}
+                  className="min-w-40 border-0 bg-slate-950 text-slate-100 ring-1 ring-slate-700/80"
+                >
+                  <DropdownMenuRadioGroup
+                    value={kindFilter}
+                    onValueChange={onKindFilterChange}
+                  >
+                    <DropdownMenuRadioItem value="all">All transactions</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="deposit">Deposits</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="withdrawal">Withdrawals</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="package">Packages</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="earning">Earnings</DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Popover open={dateOpen} onOpenChange={setDateOpen}>
                 <PopoverTrigger asChild>
                   <Button
