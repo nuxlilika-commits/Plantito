@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 import Image from "next/image"
 
 import { cn } from "cn"
@@ -8,6 +8,7 @@ type UserAuthFrameProps = {
   subtitle: string
   headerSrc: string
   headerAlt?: string
+  headerObjectPosition?: CSSProperties["objectPosition"]
   children: ReactNode
   footer: ReactNode
   alert?: ReactNode
@@ -19,6 +20,7 @@ export function UserAuthFrame({
   subtitle,
   headerSrc,
   headerAlt = "",
+  headerObjectPosition = "center 40%",
   children,
   footer,
   alert,
@@ -32,10 +34,11 @@ export function UserAuthFrame({
           src={headerSrc}
           alt={headerAlt}
           fill
-          priority
+          loading="eager"
           unoptimized
           sizes="430px"
-          className="object-cover object-[center_40%]"
+          className="object-cover"
+          style={{ objectPosition: headerObjectPosition }}
         />
         <div
           aria-hidden

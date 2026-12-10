@@ -163,7 +163,8 @@ function UserRegisterPageInner() {
       title="Register"
       subtitle="Create your new account"
       headerSrc="/user-auth/register-header.jpg"
-      headerAlt="Group of potted plants"
+      headerAlt="Hands tending a young plant beside coins"
+      headerObjectPosition="center 32%"
       alert={
         formMessage ? (
           <div className="fixed right-4 top-4 z-50 w-[calc(100%-2rem)] max-w-sm">
