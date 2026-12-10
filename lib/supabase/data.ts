@@ -850,6 +850,66 @@ export async function claimReferralCommission(level: number) {
   return Number(data)
 }
 
+export type DailyCheckInStatus = {
+  claimedToday: boolean
+  streakDay: number
+  rewardAmount: number
+  claimedOn: string | null
+  lastClaimedOn: string | null
+}
+
+function parseDailyCheckInStatus(value: unknown): DailyCheckInStatus {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Daily check-in status is invalid.")
+  }
+
+  const row = value as Record<string, unknown>
+  const isDateOrNull = (date: unknown): date is string | null =>
+    date === null ||
+    (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date))
+
+  if (
+    typeof row.claimedToday !== "boolean" ||
+    typeof row.streakDay !== "number" ||
+    !Number.isInteger(row.streakDay) ||
+    row.streakDay < 1 ||
+    typeof row.rewardAmount !== "number" ||
+    !Number.isFinite(row.rewardAmount) ||
+    row.rewardAmount <= 0 ||
+    !isDateOrNull(row.claimedOn) ||
+    !isDateOrNull(row.lastClaimedOn)
+  ) {
+    throw new Error("Daily check-in status is invalid.")
+  }
+
+  return {
+    claimedToday: row.claimedToday,
+    streakDay: row.streakDay,
+    rewardAmount: row.rewardAmount,
+    claimedOn: row.claimedOn,
+    lastClaimedOn: row.lastClaimedOn,
+  }
+}
+
+export async function loadDailyCheckInStatus(): Promise<DailyCheckInStatus> {
+  const { supabase } = await getAuthenticatedUserId()
+  const { data, error } = await supabase.rpc("user_daily_checkin_status")
+  raiseIfError(error)
+  return parseDailyCheckInStatus(data)
+}
+
+export async function claimDailyCheckIn(): Promise<number> {
+  const { supabase } = await getAuthenticatedUserId()
+  const { data, error } = await supabase.rpc("user_claim_daily_checkin")
+  raiseIfError(error)
+  const result = parseDailyCheckInStatus(data)
+  if (!result.claimedToday) {
+    throw new Error("The daily check-in reward was not recorded.")
+  }
+  notifyAppDataUpdated()
+  return result.rewardAmount
+}
+
 export async function loadBoosterOffers(): Promise<(BoosterOffer & { speciesId: number | null })[]> {
   const { supabase } = await getAuthenticatedUserId()
   const { data, error } = await supabase.from("growth_offers")

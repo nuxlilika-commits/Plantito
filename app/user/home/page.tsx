@@ -73,6 +73,7 @@ function getHomeActivityLabel(item: WalletActivity) {
     case "package":
       return `Plan started · ${name}`
     case "deposit":
+      if (item.label.startsWith("Daily check-in reward")) return item.label
       return item.status === "pending"
         ? `Deposit pending · ${name}`
         : item.status === "rejected"
@@ -93,7 +94,7 @@ export default function UserHomePage() {
   const { data: market } = useSharedResource(plantMarketResource)
 
   const firstName = wallet?.memberName?.trim().split(/\s+/)[0] || "Member"
-  const recent = wallet?.transactions.slice(0, 4) ?? []
+  const recent = wallet?.transactions.slice(0, 5) ?? []
   const sessions = plant?.activeSessions ?? []
   const primarySession = sessions[0] ?? null
   const claimableCount = plant?.harvestClaimableCount ?? 0
@@ -223,7 +224,7 @@ export default function UserHomePage() {
 
       <section
         aria-label="Portfolio and referrals"
-        className="grid min-w-0 grid-cols-[minmax(0,0.85fr)_minmax(0,0.85fr)_minmax(0,1.7fr)] items-stretch overflow-hidden rounded-2xl bg-slate-800/80"
+        className="grid min-w-0 shrink-0 grid-cols-[minmax(0,0.85fr)_minmax(0,0.85fr)_minmax(0,1.7fr)] items-stretch overflow-hidden rounded-2xl bg-slate-800/80"
       >
         {walletLoading ? (
           <p

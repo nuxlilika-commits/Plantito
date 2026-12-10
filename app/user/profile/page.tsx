@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 
 import { MemberAvatar } from "@/components/user/member-avatar"
+import { DailyCheckInCard } from "@/components/user/daily-checkin-card"
 import { ProfileChromeHeader } from "@/components/user/profile-chrome-header"
 import { ProfilePortfolioChart } from "@/components/user/profile-portfolio-chart"
 import { UserPageFrame } from "@/components/user/user-page-frame"
@@ -125,6 +126,8 @@ export default function ProfilePage() {
             </div>
           </div>
         </section>
+
+        <DailyCheckInCard />
 
         <ProfilePortfolioChart
           deposit={account.deposit}

@@ -4,6 +4,7 @@ import { format, parseISO } from "date-fns"
 import {
   BanknoteArrowDown,
   BanknoteArrowUp,
+  Gift,
   PhilippinePeso,
   Sprout,
   type LucideIcon,
@@ -66,7 +67,10 @@ export function WalletTransactionRow({
   embedded?: boolean
   onSelect?: (item: WalletActivity) => void
 }) {
-  const { Icon, tone } = activityVisual[item.kind]
+  const { Icon: ActivityIcon, tone } = activityVisual[item.kind]
+  const isDailyCheckInReward =
+    item.kind === "deposit" && item.label.startsWith("Daily check-in reward")
+  const Icon = isDailyCheckInReward ? Gift : ActivityIcon
   const clickable = typeof onSelect === "function"
 
   const content = (

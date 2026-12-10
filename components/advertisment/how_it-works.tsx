@@ -9,6 +9,7 @@ import claimEarningsImage from "@/components/advertisment/claim-earnings.png"
 import depositImage from "@/components/advertisment/deposit.png"
 import popBubblesImage from "@/components/advertisment/pop-bubbles.png"
 import welcomeImage from "@/components/advertisment/welcome.png"
+import { DailyCheckInCard } from "@/components/user/daily-checkin-card"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -25,12 +26,18 @@ import { cn } from "cn"
 
 type AdSlide = {
   id: string
-  src: StaticImageData
+  src?: StaticImageData
   title: string
   description: string
 }
 
 const ADS: AdSlide[] = [
+  {
+    id: "daily-check-in",
+    title: "Check in every day",
+    description:
+      "Claim a daily reward and build your streak with consecutive check-ins.",
+  },
   {
     id: "welcome",
     src: welcomeImage,
@@ -160,15 +167,21 @@ export function HowItWorks({ auto = true, className }: HowItWorksProps) {
           {ad.description}
         </DialogDescription>
 
-        <div className="overflow-hidden rounded-xl ring-1 ring-white/10">
-          <Image
-            src={ad.src}
-            alt=""
-            priority={index === 0}
-            sizes="(max-width: 430px) 100vw, 430px"
-            className="h-auto w-full"
-          />
-        </div>
+        {ad.src ? (
+          <div className="overflow-hidden rounded-xl ring-1 ring-white/10">
+            <Image
+              src={ad.src}
+              alt=""
+              priority={index === 0}
+              sizes="(max-width: 430px) 100vw, 430px"
+              className="h-auto w-full"
+            />
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-xl">
+            <DailyCheckInCard />
+          </div>
+        )}
 
         <div className="mt-3 flex items-center justify-center gap-3">
           <Button

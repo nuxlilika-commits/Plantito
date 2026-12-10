@@ -4,6 +4,7 @@ import { format, parseISO } from "date-fns"
 import {
   BanknoteArrowDown,
   BanknoteArrowUp,
+  Gift,
   PhilippinePeso,
   Sprout,
   type LucideIcon,
@@ -216,7 +217,11 @@ export function WalletTransactionDetailDrawer({
   onOpenChange: (open: boolean) => void
 }) {
   const meta = item ? kindMeta[item.kind] : null
-  const Icon = meta?.Icon
+  const Icon =
+    item?.kind === "deposit" &&
+    item.label.startsWith("Daily check-in reward")
+      ? Gift
+      : meta?.Icon
   const rows = item ? detailRowsFor(item) : []
 
   return (
