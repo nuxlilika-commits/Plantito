@@ -2,6 +2,7 @@
 
 import {
   loadBoosterOffers,
+  loadGardenPurchases,
   loadMemberPlant,
   loadUserPlantMarketState,
   loadWalletState,
@@ -24,6 +25,11 @@ export const walletResource = createMemberResource(
 export const plantResource = createMemberResource(
   "member-plant",
   loadMemberPlant,
+)
+
+export const gardenResource = createMemberResource(
+  "member-garden",
+  loadGardenPurchases,
 )
 
 export const plantMarketResource = createMemberResource(
