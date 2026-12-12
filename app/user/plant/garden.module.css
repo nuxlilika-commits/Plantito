@@ -1,46 +1,363 @@
 .garden {
   position: relative;
   isolation: isolate;
-  aspect-ratio: 4 / 5;
+  height: calc(100svh - 9.0625rem - env(safe-area-inset-bottom));
+  min-height: 31.25rem;
   overflow: hidden;
   border-radius: 1.25rem;
   background: #405522 url("/garden/scene.webp") center / 100% 100% no-repeat;
   box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
 }
 
-.nursery,
-.plantName,
-.ready {
-  border-radius: 999px;
-  padding: 0.25rem 0.65rem;
-  background: #182a17;
+@keyframes overlay-breathe {
+  0%,
+  100% { scale: 0.985; }
+  50% { scale: 1.025; }
+}
+
+@keyframes overlay-sway {
+  0%,
+  100% { rotate: -1deg; }
+  50% { rotate: 1deg; }
+}
+
+.nursery {
+  border-radius: 0.75rem;
+  padding: 0;
+  background: rgb(24 42 23 / 82%);
   color: #fffbea;
-  font-size: 0.75rem;
-  font-weight: 650;
 }
 
 .nursery {
   position: absolute;
   z-index: 3;
-  left: 50%;
-  top: 14%;
-  translate: -50% -50%;
-  min-height: 2.75rem;
+  left: auto;
+  right: 4%;
+  top: 2%;
+  translate: 0 0;
+  width: 2.5rem;
+  height: 2.5rem;
   display: grid;
   place-items: center;
-  border: 1px solid #e5cf8e;
+  border: 1px solid rgb(229 207 142 / 65%);
+  box-shadow:
+    0 6px 14px rgb(0 0 0 / 28%),
+    inset 0 1px 0 rgb(255 255 255 / 12%);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  appearance: none;
+  transition:
+    scale 150ms ease,
+    background 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.nursery svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  stroke-width: 2.25;
+}
+
+.harvestEdgeIndicator {
+  position: absolute;
+  z-index: 4;
+  width: 2rem;
+  height: 2rem;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  border: 2px solid #fff0a6;
+  border-radius: 0.625rem;
+  background: linear-gradient(145deg, #ffe66b, #d49a24);
+  color: #3c2804;
+  box-shadow:
+    0 0 10px rgb(255 230 107 / 100%),
+    0 0 22px rgb(255 184 53 / 75%),
+    0 6px 14px rgb(0 0 0 / 45%);
+  animation: harvest-edge-pulse 1.4s ease-in-out infinite alternate;
+}
+
+.harvestEdgeIndicatorLeft {
+  left: 0;
+  border-radius: 0 0.625rem 0.625rem 0;
+  translate: 0 -50%;
+}
+
+.harvestEdgeIndicatorRight {
+  right: 0;
+  border-radius: 0.625rem 0 0 0.625rem;
+  translate: 0 -50%;
+}
+
+.harvestEdgeIndicator svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  stroke-width: 2.25;
+}
+
+.actionEdgeIndicator {
+  position: absolute;
+  z-index: 4;
+  width: 2rem;
+  height: 2rem;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  border: 2px solid #fff4bb;
+  border-radius: 0.625rem;
+  background: linear-gradient(145deg, #f9c74f, #d97706);
+  color: #3b2104;
+  box-shadow:
+    0 0 10px rgb(249 199 79 / 90%),
+    0 0 20px rgb(217 119 6 / 55%),
+    0 6px 14px rgb(0 0 0 / 45%);
+  pointer-events: none;
+  animation: action-edge-pulse 1.5s ease-in-out infinite alternate;
+}
+
+.actionEdgeIndicatorLeft {
+  left: 0;
+  border-radius: 0 0.625rem 0.625rem 0;
+}
+
+.actionEdgeIndicatorRight {
+  right: 0;
+  border-radius: 0.625rem 0 0 0.625rem;
+}
+
+.actionEdgeIndicator svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  stroke-width: 2.5;
+}
+
+@keyframes action-edge-pulse {
+  from { opacity: 0.82; scale: 0.94; }
+  to { opacity: 1; scale: 1.06; }
+}
+
+@keyframes harvest-edge-pulse {
+  from { opacity: 0.78; }
+  to { opacity: 1; }
+}
+
+.nursery:hover {
+  border-color: #e8ff93;
+  background: rgb(38 58 32 / 92%);
+  box-shadow:
+    0 8px 18px rgb(0 0 0 / 36%),
+    0 0 12px rgb(211 246 111 / 20%);
+  scale: 1.06;
+}
+
+.nursery:active {
+  scale: 0.96;
+}
+
+.previousNursery {
+  top: 2%;
+  left: 4%;
+  right: auto;
+  translate: 0 0;
+}
+
+.nursery:focus-visible {
+  outline: 3px solid #e8ff93;
+  outline-offset: 3px;
+}
+
+.speedDial {
+  position: absolute;
+  z-index: 5;
+  left: 110%;
+  bottom: 85%;
+  translate: -50% 0;
+  width: 2.5rem;
+  height: 2.5rem;
+  pointer-events: auto;
+}
+
+.speedDialAction {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgb(229 207 142 / 75%);
+  border-radius: 999px;
+  background: linear-gradient(145deg, #344d27, #182a17);
+  color: #fffbea;
+  box-shadow:
+    0 8px 18px rgb(0 0 0 / 38%),
+    inset 0 1px 0 rgb(255 255 255 / 14%);
+  cursor: pointer;
+  appearance: none;
+}
+
+.speedDialAction svg {
+  width: 1rem;
+  height: 1rem;
+  stroke-width: 2.25;
+}
+
+.speedDialAction:hover {
+  background: linear-gradient(145deg, #4c663b, #253b24);
+}
+
+.speedDialAction:active {
+  scale: 0.94;
+}
+
+.speedDialAction:focus-visible {
+  outline: 3px solid #e8ff93;
+  outline-offset: 3px;
+}
+
+.speedDialAction {
+  left: 0.25rem;
+  bottom: 0.25rem;
+  width: 2rem;
+  height: 2rem;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(0) scale(0.72);
+  transition:
+    opacity 160ms ease,
+    transform 180ms ease;
+}
+
+.speedDialOpen .speedDialAction {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.speedDialOpen .speedDialWatering {
+  transform: translateX(2.25rem) scale(1);
+}
+
+.speedDialOpen .speedDialPesticide {
+  transform: translateX(0) scale(1);
+}
+
+.speedDialOpen .speedDialScissors {
+  transform: translateX(-2.25rem) scale(1);
+}
+
+.speedDialAction[aria-pressed="true"] {
+  border-color: #e8ff93;
+  box-shadow:
+    0 0 14px rgb(211 246 111 / 55%),
+    0 8px 18px rgb(0 0 0 / 38%);
+}
+
+.speedDialAction:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+  filter: grayscale(1);
+  pointer-events: none;
+}
+
+.speedDialStatus {
+  cursor: default;
+  pointer-events: none;
+  opacity: 1;
+  background: linear-gradient(145deg, #d3f66f, #74a82d);
+  color: #26370f;
+}
+
+.speedDialStatus svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  stroke-width: 3;
+}
+
+.toolImage {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
 }
 
 .bed {
   position: absolute;
+  z-index: 1;
   width: 28%;
   height: 27%;
+  min-width: 44px;
+  min-height: 44px;
   translate: -50% -73%;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   align-items: center;
   cursor: pointer;
+  touch-action: manipulation;
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  outline: none;
+}
+
+.bed > * {
+  pointer-events: none;
+}
+
+.toolEffect {
+  position: absolute;
+  z-index: 4;
+  top: 8%;
+  left: 50%;
+  width: 48%;
+  height: 48%;
+  object-fit: contain;
+  translate: -50% 0;
+  filter: drop-shadow(0 6px 5px rgb(0 0 0 / 45%));
+  pointer-events: none;
+}
+
+.toolEffect-watering {
+  animation: watering-action 900ms ease-out;
+}
+
+.toolEffect-pesticide {
+  animation: pesticide-action 900ms ease-out;
+}
+
+.toolEffect-scissors {
+  animation: scissors-action 900ms ease-out;
+}
+
+@keyframes watering-action {
+  0% { opacity: 0; transform: translateY(-35%) rotate(-12deg); }
+  35% { opacity: 1; transform: translateY(0) rotate(4deg); }
+  70% { transform: translateY(8%) rotate(-4deg); }
+  100% { opacity: 0; transform: translateY(18%) rotate(0); }
+}
+
+@keyframes pesticide-action {
+  0% { opacity: 0; transform: scale(0.65) rotate(-8deg); }
+  45% { opacity: 1; transform: scale(1.08) rotate(4deg); }
+  75% { transform: scale(0.96) rotate(-2deg); }
+  100% { opacity: 0; transform: scale(1.15); }
+}
+
+@keyframes scissors-action {
+  0% { opacity: 0; transform: translateX(-20%) rotate(-18deg); }
+  35% { opacity: 1; transform: translateX(5%) rotate(8deg); }
+  55% { transform: translateX(-5%) rotate(-8deg); }
+  100% { opacity: 0; transform: translateX(18%) rotate(12deg); }
+}
+
+.bed:focus-visible {
+  outline: 3px solid #e8ff93;
+  outline-offset: 2px;
+}
+
+.bed[aria-pressed="true"] .plant,
+.bed:active .plant {
+  transform: translateY(-6%) scale(1.06);
+  filter: drop-shadow(0 10px 7px rgb(24 33 10 / 55%));
 }
 
 .plant {
@@ -48,22 +365,151 @@
   width: 100%;
   height: 100%;
   filter: drop-shadow(0 8px 6px rgb(24 33 10 / 50%));
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.plantOverlay {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  width: 135%;
+  height: 135%;
+  object-fit: contain;
+  translate: -50% -50%;
+  pointer-events: none;
+  transform-origin: 50% 80%;
+  animation:
+    overlay-breathe 3.6s ease-in-out infinite,
+    overlay-sway 5.2s ease-in-out infinite;
+}
+
+.insectOverlayLayer {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  pointer-events: none;
+}
+
+.insectOverlay {
+  position: absolute;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 3px rgb(0 0 0 / 45%));
+  transform-origin: 50% 50%;
+  animation: insect-hover 2.8s ease-in-out infinite alternate;
+}
+
+.insectOverlayOne {
+  top: 25%;
+  left: 18%;
+  width: 34%;
+  height: 34%;
+  rotate: -8deg;
+}
+
+.insectOverlayTwo {
+  top: 22%;
+  right: 14%;
+  width: 34%;
+  height: 34%;
+  animation-delay: -0.9s;
+  rotate: 10deg;
+}
+
+.insectOverlayThree {
+  bottom: 18%;
+  left: 34%;
+  width: 34%;
+  height: 34%;
+  animation-delay: -1.7s;
+  rotate: -3deg;
+}
+
+.plantSparkles {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  pointer-events: none;
+}
+
+.plantSparkles i {
+  position: absolute;
+  width: 0.55rem;
+  height: 0.55rem;
+  background: #fffbd1;
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+  filter: drop-shadow(0 0 5px #d3f66f);
+  animation: plant-sparkle 2.4s ease-in-out infinite;
+}
+
+.plantSparkles i:nth-child(1) {
+  top: 15%;
+  left: 18%;
+}
+
+.plantSparkles i:nth-child(2) {
+  top: 22%;
+  right: 15%;
+  animation-delay: -0.8s;
+}
+
+.plantSparkles i:nth-child(3) {
+  bottom: 18%;
+  left: 49%;
+  animation-delay: -1.6s;
+}
+
+@keyframes plant-sparkle {
+  0%,
+  100% { opacity: 0; scale: 0.25; rotate: 0deg; }
+  45% { opacity: 1; scale: 1; rotate: 45deg; }
+  65% { opacity: 0; scale: 0.55; rotate: 90deg; }
+}
+
+@keyframes insect-hover {
+  from { translate: 0 0; scale: 0.96; }
+  to { translate: 0 -7%; scale: 1.04; }
+}
+
+.bed .plant.activePlant {
+  filter:
+    drop-shadow(0 0 10px rgb(232 255 147 / 100%))
+    drop-shadow(0 0 24px rgb(211 246 111 / 90%))
+    drop-shadow(0 0 38px rgb(163 230 53 / 75%));
+  animation: active-plan-glow 1.35s ease-in-out infinite alternate;
+}
+
+.bed .plant.needsWater {
+  filter: grayscale(1) saturate(0.25) brightness(0.78);
+  animation: none;
+}
+
+@keyframes active-plan-glow {
+  from {
+    filter:
+      drop-shadow(0 0 8px rgb(232 255 147 / 85%))
+      drop-shadow(0 0 18px rgb(211 246 111 / 70%));
+  }
+  to {
+    filter:
+      drop-shadow(0 0 14px rgb(232 255 147 / 100%))
+      drop-shadow(0 0 30px rgb(211 246 111 / 95%))
+      drop-shadow(0 0 48px rgb(163 230 53 / 85%));
+  }
 }
 
 .plantName {
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ready {
-  position: absolute;
-  top: 5%;
-  right: 0;
-  background: #d3f66f;
-  color: #213411;
-  box-shadow: 0 0 14px #e8ff93;
+  width: 100%;
+  height: 2.5rem;
+  overflow: visible;
+  fill: #fffbea;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  paint-order: stroke;
+  stroke: rgb(0 0 0 / 55%);
+  stroke-width: 2px;
+  stroke-linejoin: round;
 }
 
 .gardener {
@@ -73,6 +519,14 @@
   pointer-events: none;
   width: 11%;
   filter: drop-shadow(0 5px 3px rgb(24 33 10 / 50%));
+}
+
+.gardener.facingLeft {
+  scale: -1 1;
+}
+
+.gardener.facingLeft .speedDial {
+  scale: -1 1;
 }
 
 .gardener img {
@@ -90,19 +544,6 @@
   to { transform: translateY(-8%) rotate(4deg); }
 }
 
-.details {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.75rem;
-  border-radius: 1rem;
-  background: #f5f4dc;
-  color: #182a17;
-}
-
-.claim,
 .sectionButton {
   display: inline-grid;
   place-items: center;
@@ -114,17 +555,26 @@
   font-weight: 650;
 }
 
-.claim {
-  background: #c9ed57;
-  color: #19260f;
-}
-
 .sectionButton {
   background: #253b24;
   color: #f3f9e0;
 }
 
-.claim:disabled,
 .sectionButton:disabled {
   opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plant,
+  .walking,
+  .activePlant,
+  .harvestEdgeIndicator,
+  .toolEffect,
+  .plantOverlay,
+  .insectOverlay,
+  .plantSparkles i,
+  .actionEdgeIndicator {
+    transition: none;
+    animation: none;
+  }
 }
