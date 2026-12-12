@@ -354,6 +354,133 @@
   outline-offset: 2px;
 }
 
+.plantToolButton {
+  position: absolute;
+  z-index: 8;
+  width: 2.5rem;
+  height: 2.5rem;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  border: 2px solid rgb(232 255 147 / 85%);
+  border-radius: 999px;
+  background: linear-gradient(145deg, #4c663b, #253b24);
+  color: #fffbea;
+  box-shadow:
+    0 8px 18px rgb(0 0 0 / 42%),
+    0 0 14px rgb(211 246 111 / 45%);
+  cursor: pointer;
+  appearance: none;
+  animation: plant-tool-pulse 1.8s ease-in-out infinite;
+}
+
+.plantToolButton:active {
+  scale: 0.92;
+}
+
+.plantToolButton:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+.plantToolButton .toolImage {
+  width: 72%;
+  height: 72%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.plantEarningsPop {
+  position: absolute;
+  z-index: 7;
+  top: 5%;
+  left: 50%;
+  padding: 0.2rem 0.55rem;
+  translate: -50% 0;
+  border: 1px solid rgb(232 255 147 / 85%);
+  border-radius: 999px;
+  background: rgb(24 42 23 / 92%);
+  color: #e8ff93;
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 70%);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 38%);
+  pointer-events: none;
+  animation: plant-earnings-pop 1.5s ease-out forwards;
+}
+
+.plantEarningTimer {
+  position: absolute;
+  z-index: 6;
+  top: 24%;
+  right: 0;
+  width: 3.25rem;
+  height: 3.25rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  filter: drop-shadow(0 3px 5px rgb(0 0 0 / 55%));
+  pointer-events: none;
+}
+
+.plantEarningTimerInner {
+  position: absolute;
+  inset: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #1d321c;
+  color: #fffbea;
+  line-height: 1;
+}
+
+.plantEarningTimerAmount {
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.plantEarningTimerCountdown {
+  margin-top: 0.15rem;
+  font-size: 0.52rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+.plantEarningTimerPaused .plantEarningTimerInner {
+  background: #303638;
+  color: #d1d5db;
+}
+
+@keyframes plant-earnings-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(28%) scale(0.82);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-165%) scale(1.05);
+  }
+}
+
+@keyframes plant-earnings-fade {
+  0% { opacity: 0; }
+  18% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes plant-tool-pulse {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-8%) scale(1.06); }
+}
+
 .bed[aria-pressed="true"] .plant,
 .bed:active .plant {
   transform: translateY(-6%) scale(1.06);
@@ -568,6 +695,7 @@
   .plant,
   .walking,
   .activePlant,
+  .plantToolButton,
   .harvestEdgeIndicator,
   .toolEffect,
   .plantOverlay,
@@ -576,5 +704,9 @@
   .actionEdgeIndicator {
     transition: none;
     animation: none;
+  }
+
+  .plantEarningsPop {
+    animation: plant-earnings-fade 1.5s ease-out forwards;
   }
 }

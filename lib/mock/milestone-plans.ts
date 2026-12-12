@@ -37,6 +37,7 @@ export type PlantPackageBoard = {
   level: number
   isCurrent: boolean
   finished: boolean
+  owned: boolean
   stageLabel: string
   expNeeded: number
   /** Buyable mature package for this plant, if configured. */
@@ -48,6 +49,7 @@ function packageOfferForSpecies(
   species: PlantSpecies,
   templates: WateringPackage[],
 ): WateringPackage | null {
+  if (species.enabled === false) return null
   const template = getMaturePackageForSpecies(species.id, templates)
   if (!template || template.status !== "active") return null
   return {
@@ -73,6 +75,7 @@ function boardForSpecies(
   options?: {
     progress?: number
     isCurrent?: boolean
+    owned?: boolean
   },
 ): PlantPackageBoard {
   const pkg = packageOfferForSpecies(species, templates)
@@ -100,6 +103,7 @@ function boardForSpecies(
     level: species.unlockLevel,
     isCurrent: options?.isCurrent ?? false,
     finished: false,
+    owned: options?.owned ?? false,
     stageLabel: "Ready to grow",
     expNeeded: 100,
     pkg,
@@ -114,6 +118,7 @@ export function buildPlantPackageBoardsFromState(input: {
   level?: number
   progress?: number
   currentSpeciesId?: number | null
+  ownedSpeciesIds?: ReadonlySet<number>
 }): {
   level: number
   progress: number
@@ -126,11 +131,12 @@ export function buildPlantPackageBoardsFromState(input: {
     .map((plant) =>
       boardForSpecies(plant, input.templates, {
         isCurrent: plant.id === input.currentSpeciesId,
+        owned: input.ownedSpeciesIds?.has(plant.id) ?? false,
         progress:
           plant.id === input.currentSpeciesId ? (input.progress ?? 0) : 0,
       }),
     )
-    .filter((board) => board.pkg != null)
+    .filter((board) => board.pkg != null || board.owned)
     .sort((left, right) => {
       const leftOrder = left.species.sortOrder ?? left.species.unlockLevel ?? 0
       const rightOrder =

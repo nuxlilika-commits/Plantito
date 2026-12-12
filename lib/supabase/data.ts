@@ -22,7 +22,30 @@ import type {
 } from "@/lib/mock/wallet"
 
 export const APP_DATA_UPDATED_EVENT = "plantito-app-data-updated"
+export const PLANT_EARNINGS_AWARDED_EVENT = "plantito-plant-earnings-awarded"
+export const PLANT_EARNINGS_PROGRESS_EVENT = "plantito-plant-earnings-progress"
 const APP_DATA_CHANNEL_NAME = "plantito-app-data"
+
+export type PlantEarningsAward = {
+  purchaseId: string
+  packageName: string
+  amount: number
+}
+
+export type PlantEarningsProgress = {
+  purchaseId: string
+  packageName: string
+  progressSeconds: number
+  healthy: boolean
+}
+
+export type PlantOverlayKind = "pruning" | "pesticide" | "watering"
+
+export type GardenOverlaySchedule = {
+  overlayKind: PlantOverlayKind
+  overlayDueAt: string
+  resolvedAt: string
+}
 
 function broadcastAppDataUpdated() {
   if (typeof window === "undefined" || !("BroadcastChannel" in window)) return
@@ -703,6 +726,7 @@ export async function loadGardenPurchases() {
     name: string
     imageUrl: string | null
     purchasedAt: string
+    durationMinutes: number
     completed: boolean
   }[] = []
   const pageSize = 200
@@ -710,7 +734,9 @@ export async function loadGardenPurchases() {
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await supabase
       .from("plant_purchases")
-      .select("id, package_name, image_url, purchased_at, status")
+      .select(
+        "id, package_name, image_url, purchased_at, duration_minutes, status",
+      )
       .eq("user_id", userId)
       .in("status", ["growing", "harvestable", "completed"])
       .order("purchased_at")
@@ -724,6 +750,7 @@ export async function loadGardenPurchases() {
         name: row.package_name,
         imageUrl: row.image_url,
         purchasedAt: row.purchased_at,
+        durationMinutes: Number(row.duration_minutes),
         completed: row.status === "completed",
       })
     }
@@ -737,6 +764,8 @@ export type GardenStatus = {
   prunedAt: string | null
   pesticideAt: string | null
   wateredAt: string | null
+  overlayKind: PlantOverlayKind | null
+  overlayDueAt: string | null
 }
 
 export type GardenTool = "prune" | "pesticide" | "watering"
@@ -745,29 +774,147 @@ export async function loadGardenStatuses(): Promise<GardenStatus[]> {
   const { supabase, userId } = await getAuthenticatedUserId()
   const { data, error } = await supabase
     .from("plant_garden_status")
-    .select("purchase_id, pruned_at, pesticide_at, watered_at")
+    .select(
+      "purchase_id, pruned_at, pesticide_at, watered_at, overlay_kind, overlay_due_at",
+    )
     .eq("user_id", userId)
 
   raiseIfError(error)
-  return (data ?? []).map((row) => ({
-    purchaseId: row.purchase_id,
-    prunedAt: row.pruned_at,
-    pesticideAt: row.pesticide_at,
-    wateredAt: row.watered_at,
-  }))
+  return (data ?? []).map((row) => {
+    const overlayKind = row.overlay_kind
+    if (
+      overlayKind !== null &&
+      overlayKind !== "pruning" &&
+      overlayKind !== "pesticide" &&
+      overlayKind !== "watering"
+    ) {
+      throw new Error("The plant overlay status was invalid.")
+    }
+    return {
+      purchaseId: row.purchase_id,
+      prunedAt: row.pruned_at,
+      pesticideAt: row.pesticide_at,
+      wateredAt: row.watered_at,
+      overlayKind,
+      overlayDueAt: row.overlay_due_at,
+    }
+  })
 }
 
 export async function saveGardenToolStatus(
   purchaseId: string,
   tool: GardenTool,
-) {
+): Promise<GardenOverlaySchedule> {
   const { supabase } = await getAuthenticatedUserId()
-  const { error } = await supabase.rpc("save_plant_garden_status", {
+  const { data, error } = await supabase.rpc("save_plant_garden_status", {
     p_purchase_id: purchaseId,
     p_tool: tool,
   })
   raiseIfError(error)
   notifyAppDataUpdated()
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new Error("The plant overlay response was invalid.")
+  }
+  const response = data as Record<string, unknown>
+  if (
+    (response.overlayKind !== "pruning" &&
+      response.overlayKind !== "pesticide" &&
+      response.overlayKind !== "watering") ||
+    typeof response.overlayDueAt !== "string" ||
+    !Number.isFinite(Date.parse(response.overlayDueAt)) ||
+    typeof response.resolvedAt !== "string" ||
+    !Number.isFinite(Date.parse(response.resolvedAt))
+  ) {
+    throw new Error("The plant overlay response was invalid.")
+  }
+  return {
+    overlayKind: response.overlayKind,
+    overlayDueAt: response.overlayDueAt,
+    resolvedAt: response.resolvedAt,
+  }
+}
+
+export async function accrueHealthyPlantEarnings() {
+  const { supabase } = await getAuthenticatedUserId()
+  const { data, error } = await supabase.rpc(
+    "user_accrue_healthy_plant_earnings",
+  )
+  raiseIfError(error)
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new Error("The plant earnings response was invalid.")
+  }
+  const response = data as Record<string, unknown>
+  if (
+    typeof response.amount !== "number" ||
+    !Number.isFinite(response.amount) ||
+    response.amount < 0 ||
+    !Array.isArray(response.awards) ||
+    !Array.isArray(response.plants)
+  ) {
+    throw new Error("The plant earnings response was invalid.")
+  }
+  const awards: PlantEarningsAward[] = response.awards.map((award) => {
+    if (typeof award !== "object" || award === null || Array.isArray(award)) {
+      throw new Error("The plant earnings response was invalid.")
+    }
+    const item = award as Record<string, unknown>
+    if (
+      typeof item.purchaseId !== "string" ||
+      typeof item.packageName !== "string" ||
+      typeof item.amount !== "number" ||
+      !Number.isInteger(item.amount) ||
+      item.amount <= 0
+    ) {
+      throw new Error("The plant earnings response was invalid.")
+    }
+    return {
+      purchaseId: item.purchaseId,
+      packageName: item.packageName,
+      amount: item.amount,
+    }
+  })
+  const plants: PlantEarningsProgress[] = response.plants.map((plant) => {
+    if (typeof plant !== "object" || plant === null || Array.isArray(plant)) {
+      throw new Error("The plant earnings response was invalid.")
+    }
+    const item = plant as Record<string, unknown>
+    if (
+      typeof item.purchaseId !== "string" ||
+      typeof item.packageName !== "string" ||
+      typeof item.progressSeconds !== "number" ||
+      !Number.isFinite(item.progressSeconds) ||
+      item.progressSeconds < 0 ||
+      item.progressSeconds >= 600 ||
+      typeof item.healthy !== "boolean"
+    ) {
+      throw new Error("The plant earnings response was invalid.")
+    }
+    return {
+      purchaseId: item.purchaseId,
+      packageName: item.packageName,
+      progressSeconds: item.progressSeconds,
+      healthy: item.healthy,
+    }
+  })
+  const amount = response.amount
+  const awardTotal = awards.reduce((total, award) => total + award.amount, 0)
+  if (awardTotal !== amount) {
+    throw new Error("The plant earnings response was inconsistent.")
+  }
+  window.dispatchEvent(
+    new CustomEvent(PLANT_EARNINGS_PROGRESS_EVENT, {
+      detail: { plants },
+    }),
+  )
+  if (amount > 0) {
+    window.dispatchEvent(
+      new CustomEvent(PLANT_EARNINGS_AWARDED_EVENT, {
+        detail: { awards },
+      }),
+    )
+    notifyAppDataUpdated()
+  }
+  return { amount, awards, plants }
 }
 
 type MemberPlantLoadResult = {
@@ -874,8 +1021,16 @@ async function loadMemberPlantFromSupabase(): Promise<MemberPlantLoadResult> {
 }
 
 export async function loadUserPlantMarketState(): Promise<UserPlantMarketState> {
-  const [{ snapshot, species }, packages] = await Promise.all([loadMemberPlant(), loadPackages()])
-  const view = getMemberPlantView(snapshot, species, Date.parse(snapshot.serverTime))
+  const [memberPlant, species, packages] = await Promise.all([
+    loadMemberPlant(),
+    loadPlantSpecies({ includeDisabled: true }),
+    loadPackages(),
+  ])
+  const view = getMemberPlantView(
+    memberPlant.snapshot,
+    species,
+    Date.parse(memberPlant.snapshot.serverTime),
+  )
   const growing = view.activeSessions[0] ?? null
 
   return {
@@ -1495,6 +1650,7 @@ export async function loadPlantSpecies(options?: {
     skin: row.skin,
     unlockLevel: Number(row.unlock_level ?? 0),
     imageUrl: row.image_url ? String(row.image_url) : null,
+    enabled: row.enabled,
     sortOrder: Number(row.sort_order ?? 0),
   })) as PlantSpecies[]
 }

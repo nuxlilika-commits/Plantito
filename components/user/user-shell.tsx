@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, type ReactNode } from "react"
 import { usePathname, useRouter } from "next/navigation"
-import { Toaster } from "sonner"
+import { toast, Toaster } from "sonner"
 
 import { HowItWorks } from "@/components/advertisment/how_it-works"
 import { MemberPlantProvider } from "@/components/user/member-plant-context"
@@ -20,6 +20,7 @@ import {
 } from "@/lib/member-data-warm"
 import { hidesUserBottomNav } from "@/lib/user-bottom-nav"
 import { getSafeUserRedirect } from "@/lib/supabase/redirect"
+import { accrueHealthyPlantEarnings } from "@/lib/supabase/data"
 import { useAppRole } from "@/lib/supabase/use-app-role"
 import { useLiveAppData } from "@/lib/supabase/use-live-app-data"
 
@@ -124,6 +125,42 @@ export function UserShell({ children }: { children: ReactNode }) {
       void router.prefetch(href)
     }
   }, [isMemberApp, router])
+
+  useEffect(() => {
+    if (!isMemberApp) return
+    let inFlight = false
+    let hasShownError = false
+    const accrue = async () => {
+      if (inFlight || document.visibilityState === "hidden") return
+      inFlight = true
+      try {
+        await accrueHealthyPlantEarnings()
+        hasShownError = false
+      } catch (error) {
+        if (!hasShownError) {
+          toast.error("Unable to update plant earnings", {
+            description:
+              error instanceof Error ? error.message : "Please try again.",
+          })
+          hasShownError = true
+        }
+      } finally {
+        inFlight = false
+      }
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void accrue()
+    }
+    void accrue()
+    const timer = window.setInterval(() => void accrue(), 60_000)
+    window.addEventListener("focus", onVisibilityChange)
+    document.addEventListener("visibilitychange", onVisibilityChange)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener("focus", onVisibilityChange)
+      document.removeEventListener("visibilitychange", onVisibilityChange)
+    }
+  }, [isMemberApp])
 
   useEffect(() => {
     if (!isMemberApp) return

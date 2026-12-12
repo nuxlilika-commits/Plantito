@@ -30,7 +30,7 @@ import { useMemberStatus } from "@/components/user/member-status-context"
 import { useSharedResource } from "@/hooks/use-shared-resource"
 import { useWalletState } from "@/hooks/use-wallet-state"
 import { cn } from "cn"
-import { plantMarketResource } from "@/lib/member-data-warm"
+import { gardenResource, plantMarketResource } from "@/lib/member-data-warm"
 import { type BoosterOffer } from "@/lib/mock/growth-offers"
 import {
   getPackageOfferMetrics,
@@ -59,6 +59,13 @@ const pesoFormatter = new Intl.NumberFormat("en-PH", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 })
+
+function normalizePlantPackageName(name: string) {
+  return name
+    .trim()
+    .replace(/\s+·\s+(?:mature|seed)$/i, "")
+    .toLowerCase()
+}
 
 function PlantPackageCard({
   board,
@@ -126,7 +133,16 @@ function PlantPackageCard({
       </div>
 
       <div className="space-y-2">
-        {!investmentRunning && pkg && metrics ? (
+        {board.owned ? (
+          <Button
+            type="button"
+            size="sm"
+            disabled
+            className="h-9 w-full cursor-not-allowed rounded-none text-[13px] font-semibold tracking-wide disabled:!bg-slate-800 disabled:!text-slate-400 disabled:opacity-100"
+          >
+            Already in your garden
+          </Button>
+        ) : !investmentRunning && pkg && metrics ? (
           <Button
             type="button"
             size="sm"
@@ -145,7 +161,7 @@ function PlantPackageCard({
           </Button>
         ) : null}
 
-        {investmentRunning ? (
+        {!board.owned && investmentRunning ? (
           <p className="text-sm text-slate-500">
             Another plan is growing. Wait for it to finish.
           </p>
@@ -277,7 +293,25 @@ export default function PackagePage() {
     loading: marketLoading,
     refresh: refreshMarket,
   } = useSharedResource(plantMarketResource)
+  const {
+    data: gardenPurchases,
+    error: gardenError,
+    loading: gardenLoading,
+    refresh: refreshGarden,
+  } = useSharedResource(gardenResource)
   const balance = wallet?.deposit ?? 0
+  const ownedSpeciesIds = useMemo(() => {
+    const ownedNames = new Set(
+      (gardenPurchases ?? []).map(({ name }) => normalizePlantPackageName(name)),
+    )
+    return new Set(
+      (market?.state.species ?? [])
+        .filter((species) =>
+          ownedNames.has(normalizePlantPackageName(species.name)),
+        )
+        .map(({ id }) => id),
+    )
+  }, [gardenPurchases, market])
   const boards = useMemo<PlantPackageBoard[]>(() => {
     if (!market) return []
     return buildPlantPackageBoardsFromState({
@@ -286,11 +320,15 @@ export default function PackagePage() {
       level: market.state.level,
       progress: market.state.progress,
       currentSpeciesId: market.state.currentSpeciesId,
+      ownedSpeciesIds,
     }).boards
-  }, [market])
+  }, [market, ownedSpeciesIds])
   const boosters = market?.boosters ?? []
-  const ready = Boolean(market) || (!marketLoading && marketResourceError !== null)
-  const marketError = marketResourceError
+  const ready =
+    Boolean(market && gardenPurchases) ||
+    (!marketLoading && marketResourceError !== null) ||
+    (!gardenLoading && gardenError !== null)
+  const marketError = marketResourceError ?? gardenError
   const [activePlanOverride, setActivePlanOverride] = useState<
     PlantMarketPurchase | null | undefined
   >(undefined)
@@ -314,8 +352,11 @@ export default function PackagePage() {
 
   const refresh = useCallback(async () => {
     setActivePlanOverride(undefined)
-    await refreshMarket({ force: true })
-  }, [refreshMarket])
+    await Promise.all([
+      refreshGarden({ force: true }),
+      refreshMarket({ force: true }),
+    ])
+  }, [refreshGarden, refreshMarket])
 
   const investStep = 50
   const investHardMax = Math.max(MIN_PACKAGE_PRICE, Math.floor(balance))
@@ -458,6 +499,7 @@ export default function PackagePage() {
       await Promise.all([
         refreshPlant({ sync: true }),
         refreshMarket({ force: true }),
+        refreshGarden({ force: true }),
       ])
       toast.success("Plan started", {
         description: `${pesoFormatter.format(metrics.price)} will become ${pesoFormatter.format(metrics.harvest)} in ${formatDuration(pkg.durationMinutes)}`,
@@ -493,10 +535,7 @@ export default function PackagePage() {
     ? getPackageOfferMetrics(pendingPackage, investAmount)
     : null
   const showActivePlan = Boolean(activePlan && activeSpecies && !investing)
-  const listedBoards =
-    showActivePlan && activeBoard
-      ? ranked.items.filter((board) => board.species.id !== activeBoard.species.id)
-      : ranked.items
+  const listedBoards = ranked.items
   const normalizedSearchQuery = searchQuery.trim().toLowerCase()
   const filteredBoards = normalizedSearchQuery
     ? listedBoards.filter(
@@ -520,7 +559,7 @@ export default function PackagePage() {
         <p className="text-sm text-slate-500">Loading plans…</p>
       ) : marketError ? (
         <p className="text-sm text-rose-300" role="alert">
-          Plant plans could not be loaded: {marketError}
+          Plant plans or garden ownership could not be loaded: {marketError}
         </p>
       ) : (
         <div className="space-y-5">
@@ -582,7 +621,9 @@ export default function PackagePage() {
                           canPerformActions &&
                           !investmentRunning &&
                           !walletLoading &&
-                          !walletError
+                          !walletError &&
+                          !gardenLoading &&
+                          !gardenError
                         }
                         investmentRunning={investmentRunning}
                         balance={balance}

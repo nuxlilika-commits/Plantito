@@ -33,6 +33,7 @@ export type PlantSpecies = {
   skin: PlantSkin
   /** Optional uploaded mature plant image (public URL). */
   imageUrl?: string | null
+  enabled?: boolean
   /** Admin-controlled display order for member package lists. */
   sortOrder?: number
 }
