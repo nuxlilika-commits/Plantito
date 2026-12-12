@@ -15,8 +15,12 @@ import { useMemberPlant } from "@/components/user/member-plant-context"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { useSharedResource } from "@/hooks/use-shared-resource"
-import { gardenResource } from "@/lib/member-data-warm"
-import { claimPlantEarnings } from "@/lib/supabase/data"
+import { gardenResource, gardenStatusResource } from "@/lib/member-data-warm"
+import {
+  claimPlantEarnings,
+  saveGardenToolStatus,
+  type GardenTool,
+} from "@/lib/supabase/data"
 
 import "./garden.module.css"
 
@@ -27,59 +31,18 @@ const beds = [
   { x: 77, y: 65, pathX: 61 },
 ]
 const gate = { x: 50, y: 86 }
-const PRUNE_DURATION_MS = 5 * 60 * 60 * 1000
-const PRUNE_STORAGE_KEY = "plantito-pruned-plants"
+const PLANT_OVERLAY_DELAY_MS = 5 * 60 * 60 * 1000
+const PRUNE_DURATION_MS = PLANT_OVERLAY_DELAY_MS
 const WATER_DURATION_MS = 3 * 60 * 60 * 1000
-const WATER_STORAGE_KEY = "plantito-watered-plants"
-const PESTICIDE_STORAGE_KEY = "plantito-pesticide-treated-plants"
 
-function readPrunedPlantIds() {
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(PRUNE_STORAGE_KEY) ?? "{}")
-    const now = Date.now()
-    return new Set(
-      Object.entries(stored)
-        .filter((entry): entry is [string, number] =>
-          typeof entry[1] === "number" && now - entry[1] < PRUNE_DURATION_MS,
-        )
-        .map(([id]) => id),
-    )
-  } catch {
-    return new Set<string>()
-  }
+function hasOverlayDelayElapsed(purchasedAt: string, now: number | null) {
+  if (now === null) return false
+  const timestamp = Date.parse(purchasedAt)
+  return Number.isFinite(timestamp) && now - timestamp >= PLANT_OVERLAY_DELAY_MS
 }
 
-function readNeedsWaterIds(purchaseDates: Map<string, number>) {
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(WATER_STORAGE_KEY) ?? "{}")
-    const now = Date.now()
-    return new Set(
-      [...purchaseDates.entries()]
-        .filter(([id, purchasedAt]) => {
-          const lastWateredAt = typeof stored[id] === "number"
-            ? stored[id]
-            : purchasedAt
-          return now - lastWateredAt >= WATER_DURATION_MS
-        })
-        .map(([id]) => id),
-    )
-  } catch {
-    return new Set<string>()
-  }
-}
-
-function readPesticideTreatedIds() {
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(PESTICIDE_STORAGE_KEY) ?? "[]")
-    return new Set(Array.isArray(stored)
-      ? stored.filter((id): id is string => typeof id === "string")
-      : [])
-  } catch {
-    return new Set<string>()
-  }
-}
-type GardenTool = "watering" | "pesticide" | "scissors"
-const toolImages: Record<GardenTool, string> = {
+type GardenToolSelection = "watering" | "pesticide" | "scissors"
+const toolImages: Record<GardenToolSelection, string> = {
   watering: "/garden/watering-can.png",
   pesticide: "/garden/pestecide.png",
   scissors: "/garden/prunning-sheer.png",
@@ -88,6 +51,7 @@ const toolImages: Record<GardenTool, string> = {
 export default function PlantPage() {
   const { plant, error, refresh } = useMemberPlant()
   const history = useSharedResource(gardenResource)
+  const gardenStatuses = useSharedResource(gardenStatusResource)
   const reduceMotion = useReducedMotion()
   const gardenerControls = useAnimationControls()
   const positionRef = useRef(gate)
@@ -98,13 +62,14 @@ export default function PlantPage() {
   const [walkingId, setWalkingId] = useState<string | null>(null)
   const [claimingId, setClaimingId] = useState<string | null>(null)
   const [facingLeft, setFacingLeft] = useState(false)
-  const [selectedTool, setSelectedTool] = useState<GardenTool | null>(null)
+  const [selectedTool, setSelectedTool] = useState<GardenToolSelection | null>(null)
   const [prunedPlantIds, setPrunedPlantIds] = useState<Set<string>>(new Set())
   const [needsWaterIds, setNeedsWaterIds] = useState<Set<string>>(new Set())
   const [pesticideTreatedIds, setPesticideTreatedIds] = useState<Set<string>>(new Set())
+  const [overlayNow, setOverlayNow] = useState<number | null>(null)
   const [toolEffect, setToolEffect] = useState<{
     id: string
-    tool: GardenTool
+    tool: GardenToolSelection
   } | null>(null)
 
   useEffect(() => () => {
@@ -116,19 +81,41 @@ export default function PlantPage() {
   }, [gardenerControls])
 
   useEffect(() => {
-    const syncPrunedPlants = () => setPrunedPlantIds(readPrunedPlantIds())
+    const now = Date.now()
+    const databasePrunedIds = new Set(
+      gardenStatuses.data
+        ?.filter(({ prunedAt }) => {
+          const timestamp = prunedAt ? Date.parse(prunedAt) : Number.NaN
+          return Number.isFinite(timestamp) &&
+            now - timestamp < PRUNE_DURATION_MS
+        })
+        .map(({ purchaseId }) => purchaseId) ?? [],
+    )
+    const syncPrunedPlants = () => setPrunedPlantIds(databasePrunedIds)
     syncPrunedPlants()
     const timer = window.setInterval(syncPrunedPlants, 30_000)
+    return () => window.clearInterval(timer)
+  }, [gardenStatuses.data])
+
+  useEffect(() => {
+    const syncOverlayTime = () => setOverlayNow(Date.now())
+    syncOverlayTime()
+    const timer = window.setInterval(syncOverlayTime, 30_000)
     return () => window.clearInterval(timer)
   }, [])
 
   useEffect(() => {
+    const databasePesticideIds = new Set(
+      gardenStatuses.data
+        ?.filter(({ pesticideAt }) => pesticideAt)
+        .map(({ purchaseId }) => purchaseId) ?? [],
+    )
     const syncPesticideTreatments = () =>
-      setPesticideTreatedIds(readPesticideTreatedIds())
+      setPesticideTreatedIds(databasePesticideIds)
     syncPesticideTreatments()
     const timer = window.setInterval(syncPesticideTreatments, 30_000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [gardenStatuses.data])
 
   useEffect(() => {
     if (!plant) return
@@ -150,11 +137,46 @@ export default function PlantPage() {
       }
     }
 
-    const syncNeedsWater = () => setNeedsWaterIds(readNeedsWaterIds(purchaseDates))
+    const syncNeedsWater = () => {
+      const now = Date.now()
+      const wateredAtByPurchase = new Map<string, number>()
+      for (const status of gardenStatuses.data ?? []) {
+        if (!status.wateredAt) continue
+        const timestamp = Date.parse(status.wateredAt)
+        if (Number.isFinite(timestamp)) {
+          wateredAtByPurchase.set(status.purchaseId, timestamp)
+        }
+      }
+      const next = new Set(
+        [...purchaseDates.entries()]
+          .filter(([id, purchasedAt]) => {
+            const wateredAt = wateredAtByPurchase.get(id)
+            const lastWateredAt =
+              typeof wateredAt === "number" && Number.isFinite(wateredAt)
+              ? wateredAt
+              : purchasedAt
+            return now - lastWateredAt >= WATER_DURATION_MS
+          })
+          .map(([id]) => id),
+      )
+      for (const status of gardenStatuses.data ?? []) {
+        const timestamp = status.wateredAt
+          ? Date.parse(status.wateredAt)
+          : Number.NaN
+        if (Number.isFinite(timestamp)) {
+          if (now - timestamp >= WATER_DURATION_MS) {
+            next.add(status.purchaseId)
+          } else {
+            next.delete(status.purchaseId)
+          }
+        }
+      }
+      setNeedsWaterIds(next)
+    }
     syncNeedsWater()
     const timer = window.setInterval(syncNeedsWater, 30_000)
     return () => window.clearInterval(timer)
-  }, [plant, history.data])
+  }, [plant, history.data, gardenStatuses.data])
 
   if (!plant) {
     return <p role={error ? "alert" : "status"} className="p-4">{error ?? "Loading garden…"}</p>
@@ -200,11 +222,12 @@ export default function PlantPage() {
   const claimableToRight = claimableTargets
     .filter(({ section }) => section > currentSection)
     .sort((a, b) => a.section - b.section)[0]
-  const actionTargets = plants.flatMap(({ id }, index) => {
+  const actionTargets = plants.flatMap(({ id, purchasedAt }, index) => {
     const needsAction =
-      needsWaterIds.has(id) ||
-      !prunedPlantIds.has(id) ||
-      !pesticideTreatedIds.has(id)
+      hasOverlayDelayElapsed(purchasedAt, overlayNow) &&
+      (needsWaterIds.has(id) ||
+        !prunedPlantIds.has(id) ||
+        !pesticideTreatedIds.has(id))
     if (!needsAction) return []
     return [{
       section: Math.floor(index / beds.length),
@@ -302,7 +325,7 @@ export default function PlantPage() {
 
   }
 
-  function applyGardenTool(id: string) {
+  async function applyGardenTool(id: string) {
     if (!selectedTool) return false
     if (id !== selectedId) {
       toast.error("Move the gardener to this plant first")
@@ -324,56 +347,38 @@ export default function PlantPage() {
     }
 
     const tool = selectedTool
+    const databaseTool: GardenTool =
+      tool === "scissors" ? "prune" : tool
+    try {
+      await saveGardenToolStatus(id, databaseTool)
+    } catch (error) {
+      toast.error("Unable to save garden status", {
+        description: error instanceof Error ? error.message : "Please try again.",
+      })
+      return true
+    }
     setToolEffect({ id, tool })
     setSelectedTool(null)
     if (tool === "scissors") {
-      const prunedAt = window.Date.now()
       setPrunedPlantIds((current) => {
         const next = new Set(current)
         next.add(id)
         return next
       })
-      try {
-        const stored = JSON.parse(window.localStorage.getItem(PRUNE_STORAGE_KEY) ?? "{}")
-        window.localStorage.setItem(
-          PRUNE_STORAGE_KEY,
-          JSON.stringify({ ...stored, [id]: prunedAt }),
-        )
-      } catch {
-        toast.error("Unable to save pruning timer")
-      }
     }
     if (tool === "watering") {
-      const wateredAt = window.Date.now()
-      try {
-        const stored = JSON.parse(window.localStorage.getItem(WATER_STORAGE_KEY) ?? "{}")
-        window.localStorage.setItem(
-          WATER_STORAGE_KEY,
-          JSON.stringify({ ...stored, [id]: wateredAt }),
-        )
-        setNeedsWaterIds((current) => {
-          const next = new Set(current)
-          next.delete(id)
-          return next
-        })
-      } catch {
-        toast.error("Unable to save watering timer")
-        return true
-      }
+      setNeedsWaterIds((current) => {
+        const next = new Set(current)
+        next.delete(id)
+        return next
+      })
     }
     if (tool === "pesticide") {
-      try {
-        const stored = readPesticideTreatedIds()
-        stored.add(id)
-        window.localStorage.setItem(
-          PESTICIDE_STORAGE_KEY,
-          JSON.stringify([...stored]),
-        )
-        setPesticideTreatedIds(stored)
-      } catch {
-        toast.error("Unable to save pesticide treatment")
-        return true
-      }
+      setPesticideTreatedIds((current) => {
+        const next = new Set(current)
+        next.add(id)
+        return next
+      })
     }
     if (toolEffectTimerRef.current !== null) {
       window.clearTimeout(toolEffectTimerRef.current)
@@ -446,17 +451,20 @@ export default function PlantPage() {
             const species = plant.species.find(({ name }) => name === purchase.name)
             const ready = !purchase.completed && harvests.has(purchase.id)
             const activePlan = activePlanIds.has(purchase.id)
+            const overlayReady = hasOverlayDelayElapsed(purchase.purchasedAt, overlayNow)
             return (
               <button
                 type="button"
                 key={purchase.id}
                 onClick={() => {
-                  if (applyGardenTool(purchase.id)) return
-                  if (ready) {
-                    void claimHarvest(purchase.id)
-                  } else {
-                    walkTo(index, purchase.id)
-                  }
+                  void applyGardenTool(purchase.id).then((handled) => {
+                    if (handled) return
+                    if (ready) {
+                      void claimHarvest(purchase.id)
+                    } else {
+                      walkTo(index, purchase.id)
+                    }
+                  })
                 }}
                 disabled={claimingId === purchase.id}
                 aria-busy={claimingId === purchase.id}
@@ -477,7 +485,7 @@ export default function PlantPage() {
                     needsWaterIds.has(purchase.id) && "needsWater",
                   ].filter(Boolean).join(" ")}
                 />
-                {!prunedPlantIds.has(purchase.id) && (
+                {overlayReady && !prunedPlantIds.has(purchase.id) && (
                   <Image
                     src="/garden/plant-overlay.png"
                     alt=""
@@ -487,7 +495,8 @@ export default function PlantPage() {
                     className="plantOverlay"
                   />
                 )}
-                {prunedPlantIds.has(purchase.id) &&
+                {overlayReady &&
+                  prunedPlantIds.has(purchase.id) &&
                   !pesticideTreatedIds.has(purchase.id) && (
                   <div className="insectOverlayLayer" aria-hidden="true">
                     <Image

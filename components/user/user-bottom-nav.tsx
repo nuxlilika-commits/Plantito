@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation"
 import { useLayoutEffect, useRef, useState } from "react"
 import {
   Home,
-  Package,
+  Sprout,
   Wallet,
   ReceiptText,
   type LucideIcon,
@@ -26,7 +26,7 @@ type NavItem = {
 
 const NAV_ITEMS: NavItem[] = [
   { title: "Home", href: "/user/home", icon: Home },
-  { title: "Plans", href: "/user/package", icon: Package },
+  { title: "seeds", href: "/user/package", icon: Sprout },
   { title: "Plant", href: "/user/plant", plant: true, featured: true },
   { title: "Wallet", href: "/user/wallet", icon: Wallet },
   { title: "Transactions", href: "/user/transaction", icon: ReceiptText },

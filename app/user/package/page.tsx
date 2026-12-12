@@ -141,7 +141,7 @@ function PlantPackageCard({
           >
             {!affordable
               ? `Short ${pesoFormatter.format(MIN_PACKAGE_PRICE - balance)}`
-              : "Invest"}
+              : "grow"}
           </Button>
         ) : null}
 
@@ -764,7 +764,7 @@ export default function PackagePage() {
                 className="h-12 bg-lime-400 text-base text-slate-950 hover:bg-lime-300"
                 onClick={() => void onConfirmStart()}
               >
-                {investing ? "Starting…" : "Invest"}
+                {investing ? "Starting…" : "grow"}
               </Button>
             </div>
           </div>

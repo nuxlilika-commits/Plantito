@@ -727,8 +727,47 @@ export async function loadGardenPurchases() {
         completed: row.status === "completed",
       })
     }
+
     if (!data || data.length < pageSize) return purchases
   }
+}
+
+export type GardenStatus = {
+  purchaseId: string
+  prunedAt: string | null
+  pesticideAt: string | null
+  wateredAt: string | null
+}
+
+export type GardenTool = "prune" | "pesticide" | "watering"
+
+export async function loadGardenStatuses(): Promise<GardenStatus[]> {
+  const { supabase, userId } = await getAuthenticatedUserId()
+  const { data, error } = await supabase
+    .from("plant_garden_status")
+    .select("purchase_id, pruned_at, pesticide_at, watered_at")
+    .eq("user_id", userId)
+
+  raiseIfError(error)
+  return (data ?? []).map((row) => ({
+    purchaseId: row.purchase_id,
+    prunedAt: row.pruned_at,
+    pesticideAt: row.pesticide_at,
+    wateredAt: row.watered_at,
+  }))
+}
+
+export async function saveGardenToolStatus(
+  purchaseId: string,
+  tool: GardenTool,
+) {
+  const { supabase } = await getAuthenticatedUserId()
+  const { error } = await supabase.rpc("save_plant_garden_status", {
+    p_purchase_id: purchaseId,
+    p_tool: tool,
+  })
+  raiseIfError(error)
+  notifyAppDataUpdated()
 }
 
 type MemberPlantLoadResult = {
