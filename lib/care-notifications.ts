@@ -21,8 +21,8 @@ const CHANNEL = {
 const EXTRA_ROUTE = "/user/plant"
 const SOURCE_SCHEDULED = "care"
 const SOURCE_OVERDUE = "care-overdue"
-/** Keep an AlarmManager backup so overdue care still fires after a force-close. */
-const OVERDUE_BACKUP_DELAY_MS = 8_000
+/** AlarmManager backup so overdue care still fires after a force-close. */
+const OVERDUE_BACKUP_DELAY_MS = 15_000
 
 export type CareNotifyPurchase = {
   id: string
@@ -63,7 +63,10 @@ function notificationCopy(
   }
 }
 
-/** Schedule / refresh local notifications for upcoming + already-due care. */
+/**
+ * Schedule system-tray care reminders for upcoming + already-due care.
+ * AlarmManager delivers these when the app is closed — not toast/alert.
+ */
 export async function syncCareNotifications(
   purchases: CareNotifyPurchase[],
   statuses: GardenStatus[],
@@ -102,7 +105,7 @@ export async function syncCareNotifications(
       upcoming.push({ kind: "scheduled", purchase, dueAt, stage })
       continue
     }
-    // Already due: keep an AlarmManager backup so force-close still notifies.
+    // Already due: AlarmManager backup so force-close still notifies.
     upcoming.push({
       kind: "overdue",
       purchase,
@@ -127,46 +130,33 @@ export async function syncCareNotifications(
 
   if (upcoming.length === 0) return
 
-  const payloads = upcoming.map((item) => {
-    const copy = notificationCopy(item.purchase, item.stage)
-    const overdue = item.kind === "overdue"
-    return {
-      id: overdue
-        ? overdueId(item.purchase.id)
-        : scheduledId(item.purchase.id),
-      title: copy.title,
-      body: copy.body,
-      channelId: CHANNEL.id,
-      at: new Date(item.dueAt),
-      exact: !overdue,
-      extra: {
-        source: overdue ? SOURCE_OVERDUE : SOURCE_SCHEDULED,
-        purchaseId: item.purchase.id,
-        route: EXTRA_ROUTE,
-        stage: item.stage,
-      },
-    }
-  })
-
-  // Never mix exact future care alarms with inexact overdue backups — Android
-  // treats the whole schedule() call as exact if any entry requests it.
-  const overduePayloads = payloads.filter(
-    (item) => item.extra?.source === SOURCE_OVERDUE,
+  await presentNativeNotifications(
+    CHANNEL,
+    upcoming.map((item) => {
+      const copy = notificationCopy(item.purchase, item.stage)
+      const overdue = item.kind === "overdue"
+      return {
+        id: overdue
+          ? overdueId(item.purchase.id)
+          : scheduledId(item.purchase.id),
+        title: copy.title,
+        body: copy.body,
+        channelId: CHANNEL.id,
+        at: new Date(item.dueAt),
+        extra: {
+          source: overdue ? SOURCE_OVERDUE : SOURCE_SCHEDULED,
+          purchaseId: item.purchase.id,
+          route: EXTRA_ROUTE,
+          stage: item.stage,
+        },
+      }
+    }),
   )
-  const scheduledPayloads = payloads.filter(
-    (item) => item.extra?.source === SOURCE_SCHEDULED,
-  )
-  if (overduePayloads.length > 0) {
-    await presentNativeNotifications(CHANNEL, overduePayloads)
-  }
-  if (scheduledPayloads.length > 0) {
-    await presentNativeNotifications(CHANNEL, scheduledPayloads)
-  }
 }
 
 /**
- * When the app backgrounds with care already due, post a real system tray
- * notification immediately (and keep AlarmManager backups from sync).
+ * When the app backgrounds with care already due, post a system tray
+ * notification immediately (AlarmManager backups still cover force-close).
  */
 export async function notifyOverdueCareOnBackground(
   purchases: CareNotifyPurchase[],
@@ -198,8 +188,6 @@ export async function notifyOverdueCareOnBackground(
         title: copy.title,
         body: copy.body,
         channelId: CHANNEL.id,
-        // Immediate system tray post — no AlarmManager / exact-alarm detour.
-        exact: false,
         extra: {
           source: SOURCE_OVERDUE,
           purchaseId: purchase.id,
@@ -225,6 +213,14 @@ export function attachCareNotificationRouter(
     const handle = LocalNotifications.addListener(
       "localNotificationActionPerformed",
       (action) => {
+        const source = action.notification.extra?.source
+        if (
+          source &&
+          source !== SOURCE_SCHEDULED &&
+          source !== SOURCE_OVERDUE
+        ) {
+          return
+        }
         const route =
           typeof action.notification.extra?.route === "string"
             ? action.notification.extra.route

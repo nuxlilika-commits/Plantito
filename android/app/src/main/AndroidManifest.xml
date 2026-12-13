@@ -35,7 +35,7 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
 
-        <!-- Ensure AlarmManager can deliver scheduled local notifications. -->
+        <!-- AlarmManager delivers local notifications while the app is closed. -->
         <receiver
             android:name="com.capacitorjs.plugins.localnotifications.TimedNotificationPublisher"
             android:exported="true"
@@ -44,15 +44,25 @@
             android:name="com.capacitorjs.plugins.localnotifications.NotificationDismissReceiver"
             android:exported="true"
             tools:node="merge" />
+        <receiver
+            android:name="com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver"
+            android:exported="false"
+            android:directBootAware="true"
+            tools:node="merge">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
     </application>
 
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Kept for OEM compatibility; scheduling never requests exact-alarm UI. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <!-- Granted at install on Android 14+ so care/harvest alarms stay exact. -->
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />

@@ -13,6 +13,7 @@ const CHANNEL = {
   description: "Notifies you when a growth plan is ready to claim",
 } as const
 const EXTRA_ROUTE = "/user/plant"
+const SOURCE = "harvest"
 
 type GrowingPurchase = Pick<
   PlantMarketPurchase,
@@ -42,7 +43,10 @@ function formatPeso(amount: number) {
   }).format(amount)
 }
 
-/** Schedule / refresh local notifications for every still-growing purchase. */
+/**
+ * Schedule system-tray harvest notifications for every still-growing purchase.
+ * Uses AlarmManager so they fire when the app is closed (not toast/alert).
+ */
 export async function syncHarvestNotifications(
   purchases: GrowingPurchase[],
 ) {
@@ -52,12 +56,16 @@ export async function syncHarvestNotifications(
   const pending = await LocalNotifications.getPending()
   const managedIds = new Set(
     pending.notifications
-      .filter((item) => item.extra?.source === "harvest")
+      .filter((item) => item.extra?.source === SOURCE)
       .map((item) => item.id),
   )
 
   const now = Date.now()
-  const upcoming = purchases.filter((purchase) => endsAtMs(purchase) > now + 5_000)
+  // Keep a short lead so AlarmManager has a future `at` (not immediate).
+  const upcoming = purchases.filter((purchase) => {
+    const ends = endsAtMs(purchase)
+    return Number.isFinite(ends) && ends > now + 2_000
+  })
   const keepIds = new Set(
     upcoming.map((purchase) => notificationIdForPurchase(purchase.id)),
   )
@@ -79,9 +87,8 @@ export async function syncHarvestNotifications(
       body: `"${purchase.packageName}" · claim ${formatPeso(purchase.claimAmount)}`,
       channelId: CHANNEL.id,
       at: new Date(endsAtMs(purchase)),
-      exact: true,
       extra: {
-        source: "harvest",
+        source: SOURCE,
         purchaseId: purchase.id,
         route: EXTRA_ROUTE,
       },
@@ -115,6 +122,8 @@ export function attachHarvestNotificationRouter(
     const handle = LocalNotifications.addListener(
       "localNotificationActionPerformed",
       (action) => {
+        const source = action.notification.extra?.source
+        if (source && source !== SOURCE) return
         const route =
           typeof action.notification.extra?.route === "string"
             ? action.notification.extra.route

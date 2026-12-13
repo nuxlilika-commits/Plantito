@@ -15,14 +15,17 @@ export type NativeNotificationInput = {
   extra?: Record<string, unknown>
   /** Future fire time. Omit (or past) to post a system tray notification now. */
   at?: Date
-  /**
-   * Exact AlarmManager timing. Must be false for immediate posts — Capacitor
-   * otherwise opens Alarms & reminders and can block the schedule entirely.
-   */
-  exact?: boolean
 }
 
 const channelsReady = new Set<string>()
+
+/**
+ * Capacitor defaults isExactNotification to true, which opens Android's
+ * "Alarms & reminders" settings and can block the whole schedule. We never
+ * request exact alarms — AlarmManager + allowWhileIdle still delivers tray
+ * notifications when the app is backgrounded or force-closed.
+ */
+const NEVER_EXACT = false
 
 export async function getLocalNotifications(
   channel?: {
@@ -68,61 +71,9 @@ export async function getLocalNotifications(
   return LocalNotifications
 }
 
-function toCapacitorPayload(
-  item: NativeNotificationInput,
-  exact: boolean,
-  includeSchedule: boolean,
-) {
-  return {
-    id: item.id,
-    title: item.title,
-    body: item.body,
-    smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
-    channelId: item.channelId,
-    foreground: true,
-    isExactNotification: exact,
-    ...(includeSchedule && item.at
-      ? {
-          schedule: {
-            at: item.at,
-            allowWhileIdle: true,
-          },
-        }
-      : {}),
-    extra: item.extra,
-  }
-}
-
 /**
- * Capacitor rejects mixed exact/inexact batches on Android 12+ (Alarms &
- * reminders prompt blocks the whole call). Schedule each kind separately.
- */
-async function scheduleCapacitorBatch(
-  LocalNotifications: LocalNotificationsPlugin,
-  items: NativeNotificationInput[],
-  mode: "immediate" | "inexact" | "exact",
-): Promise<boolean> {
-  if (items.length === 0) return true
-  const exact = mode === "exact"
-  const includeSchedule = mode !== "immediate"
-  try {
-    await LocalNotifications.schedule({
-      notifications: items.map((item) =>
-        toCapacitorPayload(item, exact, includeSchedule),
-      ),
-    })
-    return true
-  } catch (error) {
-    if (process.env.NODE_ENV !== "production") {
-      console.warn("[native-notifications] schedule failed:", mode, error)
-    }
-    return false
-  }
-}
-
-/**
- * Post or schedule a real Android/iOS system notification (status-bar tray),
- * never a web toast/sonner.
+ * Post or schedule a real Android/iOS system tray notification.
+ * Never toast/sonner/window.alert. Never opens Alarms & reminders.
  */
 export async function presentNativeNotifications(
   channel: { id: string; name: string; description: string },
@@ -133,27 +84,35 @@ export async function presentNativeNotifications(
   if (!LocalNotifications) return false
 
   const now = Date.now()
-  const immediate: NativeNotificationInput[] = []
-  const inexactScheduled: NativeNotificationInput[] = []
-  const exactScheduled: NativeNotificationInput[] = []
-
-  for (const item of notifications) {
-    const isImmediate = !item.at || item.at.getTime() <= now
-    if (isImmediate) {
-      immediate.push(item)
-      continue
+  try {
+    await LocalNotifications.schedule({
+      notifications: notifications.map((item) => {
+        const immediate = !item.at || item.at.getTime() <= now
+        return {
+          id: item.id,
+          title: item.title,
+          body: item.body,
+          smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
+          channelId: item.channelId,
+          foreground: true,
+          isExactNotification: NEVER_EXACT,
+          ...(immediate
+            ? {}
+            : {
+                schedule: {
+                  at: item.at,
+                  allowWhileIdle: true,
+                },
+              }),
+          extra: item.extra,
+        }
+      }),
+    })
+    return true
+  } catch (error) {
+    if (process.env.NODE_ENV !== "production") {
+      console.warn("[native-notifications] schedule failed", error)
     }
-    if (item.exact) {
-      exactScheduled.push(item)
-    } else {
-      inexactScheduled.push(item)
-    }
+    return false
   }
-
-  const results = await Promise.all([
-    scheduleCapacitorBatch(LocalNotifications, immediate, "immediate"),
-    scheduleCapacitorBatch(LocalNotifications, inexactScheduled, "inexact"),
-    scheduleCapacitorBatch(LocalNotifications, exactScheduled, "exact"),
-  ])
-  return results.some(Boolean)
 }
