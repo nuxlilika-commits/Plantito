@@ -15,6 +15,7 @@ import {
   armCapacitorSplashSafetyHide,
   hideCapacitorSplash,
 } from "@/lib/capacitor-splash"
+import { attachCareNotificationRouter } from "@/lib/care-notifications"
 import { attachHarvestNotificationRouter } from "@/lib/harvest-notifications"
 import {
   MEMBER_TAB_HREFS,
@@ -178,9 +179,16 @@ export function UserShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isMemberApp) return
-    return attachHarvestNotificationRouter((href) => {
+    const removeHarvest = attachHarvestNotificationRouter((href) => {
       router.push(href)
     })
+    const removeCare = attachCareNotificationRouter((href) => {
+      router.push(href)
+    })
+    return () => {
+      removeHarvest()
+      removeCare()
+    }
   }, [isMemberApp, router])
 
   const hideBottomNav = hidesUserBottomNav(normalizedPath)

@@ -31,8 +31,10 @@ export async function getLocalNotifications(
     description: string
   },
 ): Promise<LocalNotificationsPlugin | null> {
-  const native = await whenCapacitorNative(5_000)
-  if (!native && !isCapacitorNative()) return null
+  if (!(await whenCapacitorNative(5_000)) || !isCapacitorNative()) return null
+
+  const { Capacitor } = await import("@capacitor/core")
+  if (!Capacitor.isPluginAvailable("LocalNotifications")) return null
 
   const { LocalNotifications } = await import("@capacitor/local-notifications")
 
@@ -66,6 +68,58 @@ export async function getLocalNotifications(
   return LocalNotifications
 }
 
+function toCapacitorPayload(
+  item: NativeNotificationInput,
+  exact: boolean,
+  includeSchedule: boolean,
+) {
+  return {
+    id: item.id,
+    title: item.title,
+    body: item.body,
+    smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
+    channelId: item.channelId,
+    foreground: true,
+    isExactNotification: exact,
+    ...(includeSchedule && item.at
+      ? {
+          schedule: {
+            at: item.at,
+            allowWhileIdle: true,
+          },
+        }
+      : {}),
+    extra: item.extra,
+  }
+}
+
+/**
+ * Capacitor rejects mixed exact/inexact batches on Android 12+ (Alarms &
+ * reminders prompt blocks the whole call). Schedule each kind separately.
+ */
+async function scheduleCapacitorBatch(
+  LocalNotifications: LocalNotificationsPlugin,
+  items: NativeNotificationInput[],
+  mode: "immediate" | "inexact" | "exact",
+): Promise<boolean> {
+  if (items.length === 0) return true
+  const exact = mode === "exact"
+  const includeSchedule = mode !== "immediate"
+  try {
+    await LocalNotifications.schedule({
+      notifications: items.map((item) =>
+        toCapacitorPayload(item, exact, includeSchedule),
+      ),
+    })
+    return true
+  } catch (error) {
+    if (process.env.NODE_ENV !== "production") {
+      console.warn("[native-notifications] schedule failed:", mode, error)
+    }
+    return false
+  }
+}
+
 /**
  * Post or schedule a real Android/iOS system notification (status-bar tray),
  * never a web toast/sonner.
@@ -78,35 +132,28 @@ export async function presentNativeNotifications(
   const LocalNotifications = await getLocalNotifications(channel)
   if (!LocalNotifications) return false
 
-  try {
-    await LocalNotifications.schedule({
-      notifications: notifications.map((item) => {
-        const immediate = !item.at || item.at.getTime() <= Date.now()
-        const exact = immediate ? false : Boolean(item.exact)
-        return {
-          id: item.id,
-          title: item.title,
-          body: item.body,
-          smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
-          channelId: item.channelId,
-          foreground: true,
-          // Immediate posts must not request exact alarms or Android may divert
-          // into Settings and never show the tray notification.
-          isExactNotification: exact,
-          ...(immediate
-            ? {}
-            : {
-                schedule: {
-                  at: item.at,
-                  allowWhileIdle: true,
-                },
-              }),
-          extra: item.extra,
-        }
-      }),
-    })
-    return true
-  } catch {
-    return false
+  const now = Date.now()
+  const immediate: NativeNotificationInput[] = []
+  const inexactScheduled: NativeNotificationInput[] = []
+  const exactScheduled: NativeNotificationInput[] = []
+
+  for (const item of notifications) {
+    const isImmediate = !item.at || item.at.getTime() <= now
+    if (isImmediate) {
+      immediate.push(item)
+      continue
+    }
+    if (item.exact) {
+      exactScheduled.push(item)
+    } else {
+      inexactScheduled.push(item)
+    }
   }
+
+  const results = await Promise.all([
+    scheduleCapacitorBatch(LocalNotifications, immediate, "immediate"),
+    scheduleCapacitorBatch(LocalNotifications, inexactScheduled, "inexact"),
+    scheduleCapacitorBatch(LocalNotifications, exactScheduled, "exact"),
+  ])
+  return results.some(Boolean)
 }

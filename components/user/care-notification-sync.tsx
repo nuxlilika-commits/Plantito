@@ -59,6 +59,7 @@ export function CareNotificationSync({ enabled }: { enabled: boolean }) {
     if (!enabled) return
     let removeAppListener: (() => void) | undefined
     let cancelled = false
+    let cancelTimer: number | undefined
 
     const notifyIfOverdue = () => {
       const { purchases, statuses: gardenStatuses } = latestRef.current
@@ -66,12 +67,20 @@ export function CareNotificationSync({ enabled }: { enabled: boolean }) {
       void notifyOverdueCareOnBackground(purchases, gardenStatuses)
     }
 
+    const onForeground = () => {
+      window.clearTimeout(cancelTimer)
+      // Let the native tray post finish before clearing pending overdue backups.
+      cancelTimer = window.setTimeout(() => {
+        void cancelOverdueCareNotifications()
+      }, 2_000)
+    }
+
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
         notifyIfOverdue()
         return
       }
-      void cancelOverdueCareNotifications()
+      onForeground()
     }
 
     document.addEventListener("visibilitychange", onVisibility)
@@ -85,7 +94,7 @@ export function CareNotificationSync({ enabled }: { enabled: boolean }) {
           notifyIfOverdue()
           return
         }
-        void cancelOverdueCareNotifications()
+        onForeground()
       })
       if (cancelled) {
         void handle.remove()
@@ -98,6 +107,7 @@ export function CareNotificationSync({ enabled }: { enabled: boolean }) {
 
     return () => {
       cancelled = true
+      window.clearTimeout(cancelTimer)
       document.removeEventListener("visibilitychange", onVisibility)
       window.removeEventListener("pagehide", notifyIfOverdue)
       removeAppListener?.()

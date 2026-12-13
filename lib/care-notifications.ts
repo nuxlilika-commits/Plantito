@@ -127,29 +127,41 @@ export async function syncCareNotifications(
 
   if (upcoming.length === 0) return
 
-  await presentNativeNotifications(
-    CHANNEL,
-    upcoming.map((item) => {
-      const copy = notificationCopy(item.purchase, item.stage)
-      const overdue = item.kind === "overdue"
-      return {
-        id: overdue
-          ? overdueId(item.purchase.id)
-          : scheduledId(item.purchase.id),
-        title: copy.title,
-        body: copy.body,
-        channelId: CHANNEL.id,
-        at: new Date(item.dueAt),
-        exact: !overdue,
-        extra: {
-          source: overdue ? SOURCE_OVERDUE : SOURCE_SCHEDULED,
-          purchaseId: item.purchase.id,
-          route: EXTRA_ROUTE,
-          stage: item.stage,
-        },
-      }
-    }),
+  const payloads = upcoming.map((item) => {
+    const copy = notificationCopy(item.purchase, item.stage)
+    const overdue = item.kind === "overdue"
+    return {
+      id: overdue
+        ? overdueId(item.purchase.id)
+        : scheduledId(item.purchase.id),
+      title: copy.title,
+      body: copy.body,
+      channelId: CHANNEL.id,
+      at: new Date(item.dueAt),
+      exact: !overdue,
+      extra: {
+        source: overdue ? SOURCE_OVERDUE : SOURCE_SCHEDULED,
+        purchaseId: item.purchase.id,
+        route: EXTRA_ROUTE,
+        stage: item.stage,
+      },
+    }
+  })
+
+  // Never mix exact future care alarms with inexact overdue backups — Android
+  // treats the whole schedule() call as exact if any entry requests it.
+  const overduePayloads = payloads.filter(
+    (item) => item.extra?.source === SOURCE_OVERDUE,
   )
+  const scheduledPayloads = payloads.filter(
+    (item) => item.extra?.source === SOURCE_SCHEDULED,
+  )
+  if (overduePayloads.length > 0) {
+    await presentNativeNotifications(CHANNEL, overduePayloads)
+  }
+  if (scheduledPayloads.length > 0) {
+    await presentNativeNotifications(CHANNEL, scheduledPayloads)
+  }
 }
 
 /**
@@ -197,6 +209,43 @@ export async function notifyOverdueCareOnBackground(
       }
     }),
   )
+}
+
+/** Open Plant when the user taps a care notification. */
+export function attachCareNotificationRouter(
+  navigate: (href: string) => void,
+) {
+  let remove: (() => void) | undefined
+  let cancelled = false
+
+  void (async () => {
+    if (!(await whenCapacitorNative()) || cancelled) return
+    const { LocalNotifications } = await import("@capacitor/local-notifications")
+    if (cancelled) return
+    const handle = LocalNotifications.addListener(
+      "localNotificationActionPerformed",
+      (action) => {
+        const route =
+          typeof action.notification.extra?.route === "string"
+            ? action.notification.extra.route
+            : EXTRA_ROUTE
+        navigate(route)
+      },
+    )
+    const listener = await handle
+    if (cancelled) {
+      void listener.remove()
+      return
+    }
+    remove = () => {
+      void listener.remove()
+    }
+  })()
+
+  return () => {
+    cancelled = true
+    remove?.()
+  }
 }
 
 /** Cancel pending overdue nudges when the user returns to the app. */
