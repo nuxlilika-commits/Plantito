@@ -5,8 +5,7 @@ import { useEffect, useRef } from "react"
 import { useSharedResource } from "@/hooks/use-shared-resource"
 import { whenCapacitorNative } from "@/lib/capacitor"
 import {
-  cancelOverdueCareNotifications,
-  notifyOverdueCareOnBackground,
+  notifyDueCareNow,
   syncCareNotifications,
 } from "@/lib/care-notifications"
 import {
@@ -15,7 +14,7 @@ import {
 } from "@/lib/member-data-warm"
 import { getLocalNotifications } from "@/lib/native-notifications"
 
-/** Keeps native care reminders scheduled while the member app is open. */
+/** Keeps native system care notifications scheduled / posted for members. */
 export function CareNotificationSync({ enabled }: { enabled: boolean }) {
   const garden = useSharedResource(gardenResource, enabled)
   const statuses = useSharedResource(gardenStatusResource, enabled)
@@ -34,13 +33,14 @@ export function CareNotificationSync({ enabled }: { enabled: boolean }) {
       if (!(await whenCapacitorNative(5_000))) return
       await getLocalNotifications({
         id: "plantito-care",
-        name: "Plant care alerts",
+        name: "Plant care",
         description:
-          "Notifies you when a plant needs water, pesticide, or pruning",
+          "System notifications when a plant needs water, pesticide, or pruning",
       })
     })()
   }, [enabled])
 
+  // Schedule future care + immediately post tray for anything already due.
   useEffect(() => {
     if (!enabled || !garden.data || !statuses.data) return
     const purchases = garden.data
@@ -55,46 +55,51 @@ export function CareNotificationSync({ enabled }: { enabled: boolean }) {
     }
   }, [enabled, garden.data, statuses.data])
 
+  // While the app is open, poll so the moment care becomes due we post a
+  // native tray notification (not an in-app alert).
+  useEffect(() => {
+    if (!enabled) return
+    let cancelled = false
+    const tick = () => {
+      const { purchases, statuses: gardenStatuses } = latestRef.current
+      if (!purchases || !gardenStatuses) return
+      void notifyDueCareNow(purchases, gardenStatuses)
+    }
+    const timer = window.setInterval(tick, 15_000)
+    void (async () => {
+      if (!(await whenCapacitorNative(5_000)) || cancelled) return
+      tick()
+    })()
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [enabled])
+
+  // Leaving the app: force a tray post if care is due (covers background).
   useEffect(() => {
     if (!enabled) return
     let removeAppListener: (() => void) | undefined
     let cancelled = false
-    let cancelTimer: number | undefined
 
-    const notifyIfOverdue = () => {
+    const notifyIfDue = () => {
       const { purchases, statuses: gardenStatuses } = latestRef.current
       if (!purchases || !gardenStatuses) return
-      void notifyOverdueCareOnBackground(purchases, gardenStatuses)
-    }
-
-    const onForeground = () => {
-      window.clearTimeout(cancelTimer)
-      // Let the native tray post finish before clearing pending overdue backups.
-      cancelTimer = window.setTimeout(() => {
-        void cancelOverdueCareNotifications()
-      }, 2_000)
+      void notifyDueCareNow(purchases, gardenStatuses, { force: true })
     }
 
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") {
-        notifyIfOverdue()
-        return
-      }
-      onForeground()
+      if (document.visibilityState === "hidden") notifyIfDue()
     }
 
     document.addEventListener("visibilitychange", onVisibility)
-    window.addEventListener("pagehide", notifyIfOverdue)
+    window.addEventListener("pagehide", notifyIfDue)
 
     void (async () => {
       if (!(await whenCapacitorNative(5_000)) || cancelled) return
       const { App } = await import("@capacitor/app")
       const handle = await App.addListener("appStateChange", ({ isActive }) => {
-        if (!isActive) {
-          notifyIfOverdue()
-          return
-        }
-        onForeground()
+        if (!isActive) notifyIfDue()
       })
       if (cancelled) {
         void handle.remove()
@@ -107,9 +112,8 @@ export function CareNotificationSync({ enabled }: { enabled: boolean }) {
 
     return () => {
       cancelled = true
-      window.clearTimeout(cancelTimer)
       document.removeEventListener("visibilitychange", onVisibility)
-      window.removeEventListener("pagehide", notifyIfOverdue)
+      window.removeEventListener("pagehide", notifyIfDue)
       removeAppListener?.()
     }
   }, [enabled])

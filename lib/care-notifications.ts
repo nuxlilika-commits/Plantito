@@ -15,14 +15,12 @@ import type { GardenStatus } from "@/lib/supabase/data"
 
 const CHANNEL = {
   id: "plantito-care",
-  name: "Plant care alerts",
-  description: "Notifies you when a plant needs water, pesticide, or pruning",
+  name: "Plant care",
+  description: "System notifications when a plant needs water, pesticide, or pruning",
 } as const
 const EXTRA_ROUTE = "/user/plant"
 const SOURCE_SCHEDULED = "care"
 const SOURCE_OVERDUE = "care-overdue"
-/** AlarmManager backup so overdue care still fires after a force-close. */
-const OVERDUE_BACKUP_DELAY_MS = 15_000
 
 export type CareNotifyPurchase = {
   id: string
@@ -30,6 +28,9 @@ export type CareNotifyPurchase = {
   purchasedAt: string
   completed: boolean
 }
+
+/** Avoid re-posting the same care-due tray item on every garden refresh. */
+const postedDueKeys = new Set<string>()
 
 function notificationIdForKey(key: string) {
   let hash = 0
@@ -48,6 +49,13 @@ function overdueId(purchaseId: string) {
   return notificationIdForKey(`care-overdue:${purchaseId}`)
 }
 
+function dueKey(
+  purchaseId: string,
+  stage: Exclude<PlantCareStage, null>,
+) {
+  return `${purchaseId}:${stage}`
+}
+
 function activePurchases(purchases: CareNotifyPurchase[]) {
   return purchases.filter((purchase) => !purchase.completed)
 }
@@ -63,9 +71,94 @@ function notificationCopy(
   }
 }
 
+function collectDue(
+  purchases: CareNotifyPurchase[],
+  statuses: GardenStatus[],
+  now = Date.now(),
+) {
+  const statusByPurchase = new Map(
+    statuses.map((status) => [status.purchaseId, status]),
+  )
+  return activePurchases(purchases).flatMap((purchase) => {
+    const status = statusByPurchase.get(purchase.id)
+    const dueAt = getOverlayDueAtMs(purchase.id, purchase.purchasedAt, status)
+    if (dueAt === null || dueAt > now) return []
+    return [
+      {
+        purchase,
+        stage: resolveOverlayKind(purchase.id, status),
+        dueAt,
+      },
+    ]
+  })
+}
+
 /**
- * Schedule system-tray care reminders for upcoming + already-due care.
- * AlarmManager delivers these when the app is closed — not toast/alert.
+ * Post a real phone system-tray notification for every plant that already
+ * needs care — whether the app is open, backgrounded, or about to close.
+ * Never uses toast/sonner/window.alert.
+ */
+export async function notifyDueCareNow(
+  purchases: CareNotifyPurchase[],
+  statuses: GardenStatus[],
+  options?: { force?: boolean },
+) {
+  const due = collectDue(purchases, statuses)
+  if (due.length === 0) return
+
+  const toPost = due.filter((item) => {
+    const key = dueKey(item.purchase.id, item.stage)
+    if (!options?.force && postedDueKeys.has(key)) return false
+    postedDueKeys.add(key)
+    return true
+  })
+  if (toPost.length === 0) return
+
+  // Drop any pending scheduled alarm for these plants — due means show now.
+  try {
+    const LocalNotifications = await getLocalNotifications(CHANNEL)
+    if (LocalNotifications) {
+      await LocalNotifications.cancel({
+        notifications: toPost.map((item) => ({
+          id: scheduledId(item.purchase.id),
+        })),
+      })
+    }
+  } catch {
+    // Continue — tray post still matters.
+  }
+
+  await presentNativeNotifications(
+    CHANNEL,
+    toPost.map(({ purchase, stage }) => {
+      const copy = notificationCopy(purchase, stage)
+      return {
+        id: overdueId(purchase.id),
+        title: copy.title,
+        body: copy.body,
+        channelId: CHANNEL.id,
+        extra: {
+          source: SOURCE_OVERDUE,
+          purchaseId: purchase.id,
+          route: EXTRA_ROUTE,
+          stage,
+        },
+      }
+    }),
+  )
+}
+
+/** @deprecated Prefer notifyDueCareNow — same native tray behavior. */
+export async function notifyOverdueCareOnBackground(
+  purchases: CareNotifyPurchase[],
+  statuses: GardenStatus[],
+) {
+  await notifyDueCareNow(purchases, statuses, { force: true })
+}
+
+/**
+ * Schedule future care alarms + immediately post tray for already-due care.
+ * AlarmManager covers force-close for future due times.
  */
 export async function syncCareNotifications(
   purchases: CareNotifyPurchase[],
@@ -89,38 +182,36 @@ export async function syncCareNotifications(
   )
 
   const now = Date.now()
-  type UpcomingCare = {
-    kind: "scheduled" | "overdue"
+  const scheduled: {
     purchase: CareNotifyPurchase
     dueAt: number
     stage: Exclude<PlantCareStage, null>
-  }
-  const upcoming: UpcomingCare[] = []
+  }[] = []
+  const stillDueKeys = new Set<string>()
+  const duePurchaseIds = new Set<string>()
+
   for (const purchase of activePurchases(purchases)) {
     const status = statusByPurchase.get(purchase.id)
     const dueAt = getOverlayDueAtMs(purchase.id, purchase.purchasedAt, status)
     if (dueAt === null) continue
     const stage = resolveOverlayKind(purchase.id, status)
     if (dueAt > now + 5_000) {
-      upcoming.push({ kind: "scheduled", purchase, dueAt, stage })
+      scheduled.push({ purchase, dueAt, stage })
       continue
     }
-    // Already due: AlarmManager backup so force-close still notifies.
-    upcoming.push({
-      kind: "overdue",
-      purchase,
-      dueAt: now + OVERDUE_BACKUP_DELAY_MS,
-      stage,
-    })
+    stillDueKeys.add(dueKey(purchase.id, stage))
+    duePurchaseIds.add(purchase.id)
   }
 
-  const keepIds = new Set(
-    upcoming.map((item) =>
-      item.kind === "scheduled"
-        ? scheduledId(item.purchase.id)
-        : overdueId(item.purchase.id),
-    ),
-  )
+  // Clear dedupe for plants that are no longer due (care completed / stage change).
+  for (const key of [...postedDueKeys]) {
+    if (!stillDueKeys.has(key)) postedDueKeys.delete(key)
+  }
+
+  const keepIds = new Set([
+    ...scheduled.map((item) => scheduledId(item.purchase.id)),
+    ...[...duePurchaseIds].map((id) => overdueId(id)),
+  ])
   const cancelIds = [...managedIds].filter((id) => !keepIds.has(id))
   if (cancelIds.length > 0) {
     await LocalNotifications.cancel({
@@ -128,75 +219,30 @@ export async function syncCareNotifications(
     })
   }
 
-  if (upcoming.length === 0) return
+  if (scheduled.length > 0) {
+    await presentNativeNotifications(
+      CHANNEL,
+      scheduled.map((item) => {
+        const copy = notificationCopy(item.purchase, item.stage)
+        return {
+          id: scheduledId(item.purchase.id),
+          title: copy.title,
+          body: copy.body,
+          channelId: CHANNEL.id,
+          at: new Date(item.dueAt),
+          extra: {
+            source: SOURCE_SCHEDULED,
+            purchaseId: item.purchase.id,
+            route: EXTRA_ROUTE,
+            stage: item.stage,
+          },
+        }
+      }),
+    )
+  }
 
-  await presentNativeNotifications(
-    CHANNEL,
-    upcoming.map((item) => {
-      const copy = notificationCopy(item.purchase, item.stage)
-      const overdue = item.kind === "overdue"
-      return {
-        id: overdue
-          ? overdueId(item.purchase.id)
-          : scheduledId(item.purchase.id),
-        title: copy.title,
-        body: copy.body,
-        channelId: CHANNEL.id,
-        at: new Date(item.dueAt),
-        extra: {
-          source: overdue ? SOURCE_OVERDUE : SOURCE_SCHEDULED,
-          purchaseId: item.purchase.id,
-          route: EXTRA_ROUTE,
-          stage: item.stage,
-        },
-      }
-    }),
-  )
-}
-
-/**
- * When the app backgrounds with care already due, post a system tray
- * notification immediately (AlarmManager backups still cover force-close).
- */
-export async function notifyOverdueCareOnBackground(
-  purchases: CareNotifyPurchase[],
-  statuses: GardenStatus[],
-) {
-  const statusByPurchase = new Map(
-    statuses.map((status) => [status.purchaseId, status]),
-  )
-  const now = Date.now()
-  const overdue = activePurchases(purchases).flatMap((purchase) => {
-    const status = statusByPurchase.get(purchase.id)
-    const dueAt = getOverlayDueAtMs(purchase.id, purchase.purchasedAt, status)
-    if (dueAt === null || dueAt > now) return []
-    return [
-      {
-        purchase,
-        stage: resolveOverlayKind(purchase.id, status),
-      },
-    ]
-  })
-  if (overdue.length === 0) return
-
-  await presentNativeNotifications(
-    CHANNEL,
-    overdue.map(({ purchase, stage }) => {
-      const copy = notificationCopy(purchase, stage)
-      return {
-        id: overdueId(purchase.id),
-        title: copy.title,
-        body: copy.body,
-        channelId: CHANNEL.id,
-        extra: {
-          source: SOURCE_OVERDUE,
-          purchaseId: purchase.id,
-          route: EXTRA_ROUTE,
-          stage,
-        },
-      }
-    }),
-  )
+  // Already due → native system tray now (in-app or not). No in-app alert.
+  await notifyDueCareNow(purchases, statuses)
 }
 
 /** Open Plant when the user taps a care notification. */
@@ -244,21 +290,8 @@ export function attachCareNotificationRouter(
   }
 }
 
-/** Cancel pending overdue nudges when the user returns to the app. */
+/** @deprecated No longer cancel tray care on foreground — keep system notifications. */
 export async function cancelOverdueCareNotifications() {
-  if (!(await whenCapacitorNative())) return
-  try {
-    const LocalNotifications = await getLocalNotifications()
-    if (!LocalNotifications) return
-    const pending = await LocalNotifications.getPending()
-    const cancelIds = pending.notifications
-      .filter((item) => item.extra?.source === SOURCE_OVERDUE)
-      .map((item) => item.id)
-    if (cancelIds.length === 0) return
-    await LocalNotifications.cancel({
-      notifications: cancelIds.map((id) => ({ id })),
-    })
-  } catch {
-    // Ignore cancel failures on web / missing plugin.
-  }
+  // Intentionally empty: care-due must stay as a system notification until
+  // the user completes care (syncCareNotifications clears stale ids).
 }
