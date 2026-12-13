@@ -85,8 +85,7 @@ export async function syncHarvestNotifications(
           at,
           allowWhileIdle: true,
         },
-        // Avoid Android 12+ exact-alarm settings trap; still wakes via inexact alarms.
-        isExactNotification: false,
+        isExactNotification: true,
         channelId: CHANNEL_ID,
         extra: {
           source: "harvest",

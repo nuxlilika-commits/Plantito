@@ -29,7 +29,6 @@ export async function getLocalNotifications(
         importance: 5,
         visibility: 1,
         vibration: true,
-        sound: undefined,
       })
       channelsReady.add(channel.id)
     } catch {
@@ -38,10 +37,14 @@ export async function getLocalNotifications(
     }
   }
 
-  const current = await LocalNotifications.checkPermissions()
-  if (current.display !== "granted") {
-    const requested = await LocalNotifications.requestPermissions()
-    if (requested.display !== "granted") return null
+  try {
+    const current = await LocalNotifications.checkPermissions()
+    if (current.display !== "granted") {
+      const requested = await LocalNotifications.requestPermissions()
+      if (requested.display !== "granted") return null
+    }
+  } catch {
+    return null
   }
 
   return LocalNotifications

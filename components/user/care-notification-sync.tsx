@@ -52,19 +52,28 @@ export function CareNotificationSync({ enabled }: { enabled: boolean }) {
     const purchases = garden.data
     const gardenStatuses = statuses.data
 
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") {
-        void notifyOverdueCareOnBackground(purchases, gardenStatuses)
-        return
-      }
+    const onHidden = () => {
+      void notifyOverdueCareOnBackground(purchases, gardenStatuses)
+    }
+    const onVisible = () => {
       void cancelOverdueCareNotifications()
     }
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        onHidden()
+        return
+      }
+      onVisible()
+    }
 
+    // pagehide must always treat leave as hidden — on some Android WebViews it
+    // fires while visibilityState is still "visible", which would cancel the
+    // overdue nudge instead of posting it.
     document.addEventListener("visibilitychange", onVisibility)
-    window.addEventListener("pagehide", onVisibility)
+    window.addEventListener("pagehide", onHidden)
     return () => {
       document.removeEventListener("visibilitychange", onVisibility)
-      window.removeEventListener("pagehide", onVisibility)
+      window.removeEventListener("pagehide", onHidden)
     }
   }, [enabled, garden.data, statuses.data])
 

@@ -121,7 +121,8 @@ export async function syncCareNotifications(
           at: new Date(dueAt),
           allowWhileIdle: true,
         },
-        isExactNotification: false,
+        // Exact alarms so care reminders fire near the due time on Android 12+.
+        isExactNotification: true,
         channelId: CHANNEL_ID,
         extra: {
           source: SOURCE_SCHEDULED,
@@ -135,8 +136,9 @@ export async function syncCareNotifications(
 }
 
 /**
- * When the app is backgrounded with care already due, fire a near-term native
- * alert so the user is nudged even if they left without resolving the overlay.
+ * When the app is backgrounded with care already due, post a native alert
+ * immediately (no AlarmManager delay) so the nudge is not dropped by Doze /
+ * inexact-alarm batching.
  */
 export async function notifyOverdueCareOnBackground(
   purchases: CareNotifyPurchase[],
@@ -177,7 +179,8 @@ export async function notifyOverdueCareOnBackground(
 
   if (overdue.length === 0) return
 
-  const fireAt = new Date(now + 1_500)
+  // No `schedule` → plugin posts immediately (avoids inexact 1.5s alarms that
+  // Android 12+ can delay for minutes or drop while backgrounding).
   await LocalNotifications.schedule({
     notifications: overdue.map(({ purchase, stage }) => {
       const copy = notificationCopy(purchase, stage)
@@ -187,11 +190,7 @@ export async function notifyOverdueCareOnBackground(
         body: copy.body,
         smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
         channelId: CHANNEL_ID,
-        schedule: {
-          at: fireAt,
-          allowWhileIdle: true,
-        },
-        isExactNotification: false,
+        foreground: true,
         extra: {
           source: SOURCE_OVERDUE,
           purchaseId: purchase.id,
