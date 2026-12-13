@@ -35,10 +35,12 @@ export function CareNotificationSync({ enabled }: { enabled: boolean }) {
 
   useEffect(() => {
     if (!enabled || !garden.data || !statuses.data) return
+    const purchases = garden.data
+    const gardenStatuses = statuses.data
     let cancelled = false
     void (async () => {
       if (!(await whenCapacitorNative()) || cancelled) return
-      await syncCareNotifications(garden.data, statuses.data)
+      await syncCareNotifications(purchases, gardenStatuses)
     })()
     return () => {
       cancelled = true
