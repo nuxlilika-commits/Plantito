@@ -88,10 +88,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .plant-stem,
-  .plant-leaf,
-  .plant-thorns,
-  .plant-vine {
+  html:not([data-capacitor-native]) .plant-stem,
+  html:not([data-capacitor-native]) .plant-leaf,
+  html:not([data-capacitor-native]) .plant-thorns,
+  html:not([data-capacitor-native]) .plant-vine {
     animation: none;
   }
 }

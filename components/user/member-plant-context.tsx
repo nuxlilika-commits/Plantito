@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react"
 import { useSharedResource } from "@/hooks/use-shared-resource"
+import { whenCapacitorNative } from "@/lib/capacitor"
 import { syncHarvestNotifications } from "@/lib/harvest-notifications"
 import { plantResource } from "@/lib/member-data-warm"
 import { getMemberPlantView } from "@/lib/plant-state"
@@ -52,10 +53,17 @@ export function MemberPlantProvider({
 
   useEffect(() => {
     if (!enabled || !data) return
+    let cancelled = false
     const growing = data.snapshot.purchases.filter(
       (purchase) => purchase.status === "growing",
     )
-    void syncHarvestNotifications(growing)
+    void (async () => {
+      if (!(await whenCapacitorNative()) || cancelled) return
+      await syncHarvestNotifications(growing)
+    })()
+    return () => {
+      cancelled = true
+    }
   }, [data, enabled])
 
   const value = useMemo(

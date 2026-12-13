@@ -10,6 +10,7 @@ import { MemberPlantProvider } from "@/components/user/member-plant-context"
 import { UserBottomNav } from "@/components/user/user-bottom-nav"
 import { UserAccessLoading } from "@/components/user/loader/loading"
 import { MemberStatusProvider } from "@/components/user/member-status-context"
+import { whenCapacitorNative } from "@/lib/capacitor"
 import {
   armCapacitorSplashSafetyHide,
   hideCapacitorSplash,
@@ -52,6 +53,18 @@ export function UserShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     armCapacitorSplashSafetyHide()
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      if (!(await whenCapacitorNative()) || cancelled) return
+      document.documentElement.setAttribute("data-capacitor-native", "")
+    })()
+    return () => {
+      cancelled = true
+      document.documentElement.removeAttribute("data-capacitor-native")
+    }
   }, [])
 
   useEffect(() => {

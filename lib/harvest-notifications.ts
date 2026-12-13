@@ -1,6 +1,10 @@
 "use client"
 
-import { isCapacitorNative } from "@/lib/capacitor"
+import { isCapacitorNative, whenCapacitorNative } from "@/lib/capacitor"
+import {
+  NATIVE_NOTIFICATION_SMALL_ICON,
+  getLocalNotifications,
+} from "@/lib/native-notifications"
 import type { PlantMarketPurchase } from "@/lib/supabase/data"
 
 const CHANNEL_ID = "plantito-harvest"
@@ -35,29 +39,11 @@ function formatPeso(amount: number) {
 }
 
 async function ensureReady() {
-  if (!isCapacitorNative()) return null
-  const { LocalNotifications } = await import("@capacitor/local-notifications")
-
-  try {
-    await LocalNotifications.createChannel({
-      id: CHANNEL_ID,
-      name: "Harvest alerts",
-      description: "Notifies you when a growth plan is ready to claim",
-      importance: 5,
-      visibility: 1,
-      vibration: true,
-    })
-  } catch {
-    // Channel may already exist.
-  }
-
-  const current = await LocalNotifications.checkPermissions()
-  if (current.display !== "granted") {
-    const requested = await LocalNotifications.requestPermissions()
-    if (requested.display !== "granted") return null
-  }
-
-  return LocalNotifications
+  return getLocalNotifications({
+    id: CHANNEL_ID,
+    name: "Harvest alerts",
+    description: "Notifies you when a growth plan is ready to claim",
+  })
 }
 
 /** Schedule / refresh local notifications for every still-growing purchase. */
@@ -94,10 +80,13 @@ export async function syncHarvestNotifications(
         id: notificationIdForPurchase(purchase.id),
         title: "Harvest ready",
         body: `"${purchase.packageName}" · claim ${formatPeso(purchase.claimAmount)}`,
+        smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
         schedule: {
           at,
           allowWhileIdle: true,
         },
+        // Avoid Android 12+ exact-alarm settings trap; still wakes via inexact alarms.
+        isExactNotification: false,
         channelId: CHANNEL_ID,
         extra: {
           source: "harvest",
@@ -125,12 +114,12 @@ export async function cancelHarvestNotification(purchaseId: string) {
 export function attachHarvestNotificationRouter(
   navigate: (href: string) => void,
 ) {
-  if (!isCapacitorNative()) return () => {}
-
   let remove: (() => void) | undefined
   let cancelled = false
 
-  void import("@capacitor/local-notifications").then(({ LocalNotifications }) => {
+  void (async () => {
+    if (!(await whenCapacitorNative()) || cancelled) return
+    const { LocalNotifications } = await import("@capacitor/local-notifications")
     if (cancelled) return
     const handle = LocalNotifications.addListener(
       "localNotificationActionPerformed",
@@ -142,16 +131,15 @@ export function attachHarvestNotificationRouter(
         navigate(route)
       },
     )
-    void handle.then((listener) => {
-      if (cancelled) {
-        void listener.remove()
-        return
-      }
-      remove = () => {
-        void listener.remove()
-      }
-    })
-  })
+    const listener = await handle
+    if (cancelled) {
+      void listener.remove()
+      return
+    }
+    remove = () => {
+      void listener.remove()
+    }
+  })()
 
   return () => {
     cancelled = true

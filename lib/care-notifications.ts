@@ -1,6 +1,10 @@
 "use client"
 
-import { isCapacitorNative } from "@/lib/capacitor"
+import { whenCapacitorNative } from "@/lib/capacitor"
+import {
+  NATIVE_NOTIFICATION_SMALL_ICON,
+  getLocalNotifications,
+} from "@/lib/native-notifications"
 import {
   careStageCopy,
   getOverlayDueAtMs,
@@ -39,29 +43,11 @@ function overdueId(purchaseId: string) {
 }
 
 async function ensureReady() {
-  if (!isCapacitorNative()) return null
-  const { LocalNotifications } = await import("@capacitor/local-notifications")
-
-  try {
-    await LocalNotifications.createChannel({
-      id: CHANNEL_ID,
-      name: "Plant care alerts",
-      description: "Notifies you when a plant needs water, pesticide, or pruning",
-      importance: 5,
-      visibility: 1,
-      vibration: true,
-    })
-  } catch {
-    // Channel may already exist.
-  }
-
-  const current = await LocalNotifications.checkPermissions()
-  if (current.display !== "granted") {
-    const requested = await LocalNotifications.requestPermissions()
-    if (requested.display !== "granted") return null
-  }
-
-  return LocalNotifications
+  return getLocalNotifications({
+    id: CHANNEL_ID,
+    name: "Plant care alerts",
+    description: "Notifies you when a plant needs water, pesticide, or pruning",
+  })
 }
 
 function activePurchases(purchases: CareNotifyPurchase[]) {
@@ -130,10 +116,12 @@ export async function syncCareNotifications(
         id: scheduledId(purchase.id),
         title: copy.title,
         body: copy.body,
+        smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
         schedule: {
           at: new Date(dueAt),
           allowWhileIdle: true,
         },
+        isExactNotification: false,
         channelId: CHANNEL_ID,
         extra: {
           source: SOURCE_SCHEDULED,
@@ -197,11 +185,13 @@ export async function notifyOverdueCareOnBackground(
         id: overdueId(purchase.id),
         title: copy.title,
         body: copy.body,
+        smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
         channelId: CHANNEL_ID,
         schedule: {
           at: fireAt,
           allowWhileIdle: true,
         },
+        isExactNotification: false,
         extra: {
           source: SOURCE_OVERDUE,
           purchaseId: purchase.id,
@@ -215,9 +205,10 @@ export async function notifyOverdueCareOnBackground(
 
 /** Cancel pending overdue nudges when the user returns to the app. */
 export async function cancelOverdueCareNotifications() {
-  if (!isCapacitorNative()) return
+  if (!(await whenCapacitorNative())) return
   try {
-    const { LocalNotifications } = await import("@capacitor/local-notifications")
+    const LocalNotifications = await getLocalNotifications()
+    if (!LocalNotifications) return
     const pending = await LocalNotifications.getPending()
     const cancelIds = pending.notifications
       .filter((item) => item.extra?.source === SOURCE_OVERDUE)

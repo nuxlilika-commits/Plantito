@@ -955,35 +955,37 @@ body.payment-reorder-dragging * {
   cursor: grabbing !important;
 }
 
+/* Skip OS reduced-motion kills inside the Capacitor APK WebView — Android often
+   reports reduce even when users still want product motion. */
 @media (prefers-reduced-motion: reduce) {
-  .login-enter,
-  .login-enter-brand,
-  .login-enter-form,
-  .login-enter-footer,
-  .user-auth-form,
-  .members-row-enter {
+  html:not([data-capacitor-native]) .login-enter,
+  html:not([data-capacitor-native]) .login-enter-brand,
+  html:not([data-capacitor-native]) .login-enter-form,
+  html:not([data-capacitor-native]) .login-enter-footer,
+  html:not([data-capacitor-native]) .user-auth-form,
+  html:not([data-capacitor-native]) .members-row-enter {
     animation: none;
     transition: none;
   }
 
-  .plant-reorder-row > [data-slot="table-cell"] {
+  html:not([data-capacitor-native]) .plant-reorder-row > [data-slot="table-cell"] {
     transition: none;
   }
 
-  .login-submit {
+  html:not([data-capacitor-native]) .login-submit {
     transition: background-color 0.15s ease;
   }
 
-  .login-submit:active {
+  html:not([data-capacitor-native]) .login-submit:active {
     transform: none;
   }
 
-  .alert-progress-fill {
+  html:not([data-capacitor-native]) .alert-progress-fill {
     animation: none;
     transform: scaleX(0);
   }
 
-  [data-sonner-toast][data-removed="true"] {
+  html:not([data-capacitor-native]) [data-sonner-toast][data-removed="true"] {
     transition: opacity 120ms linear !important;
     filter: none !important;
   }

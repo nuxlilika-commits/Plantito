@@ -3,6 +3,7 @@
 import { useEffect } from "react"
 
 import { useSharedResource } from "@/hooks/use-shared-resource"
+import { whenCapacitorNative } from "@/lib/capacitor"
 import {
   cancelOverdueCareNotifications,
   notifyOverdueCareOnBackground,
@@ -12,6 +13,7 @@ import {
   gardenResource,
   gardenStatusResource,
 } from "@/lib/member-data-warm"
+import { getLocalNotifications } from "@/lib/native-notifications"
 
 /** Keeps native care reminders scheduled while the member app is open. */
 export function CareNotificationSync({ enabled }: { enabled: boolean }) {
@@ -19,8 +21,28 @@ export function CareNotificationSync({ enabled }: { enabled: boolean }) {
   const statuses = useSharedResource(gardenStatusResource, enabled)
 
   useEffect(() => {
+    if (!enabled) return
+    void (async () => {
+      if (!(await whenCapacitorNative())) return
+      // Ask early so schedule calls are not dropped on first launch.
+      await getLocalNotifications({
+        id: "plantito-care",
+        name: "Plant care alerts",
+        description: "Notifies you when a plant needs water, pesticide, or pruning",
+      })
+    })()
+  }, [enabled])
+
+  useEffect(() => {
     if (!enabled || !garden.data || !statuses.data) return
-    void syncCareNotifications(garden.data, statuses.data)
+    let cancelled = false
+    void (async () => {
+      if (!(await whenCapacitorNative()) || cancelled) return
+      await syncCareNotifications(garden.data, statuses.data)
+    })()
+    return () => {
+      cancelled = true
+    }
   }, [enabled, garden.data, statuses.data])
 
   useEffect(() => {
@@ -37,8 +59,10 @@ export function CareNotificationSync({ enabled }: { enabled: boolean }) {
     }
 
     document.addEventListener("visibilitychange", onVisibility)
+    window.addEventListener("pagehide", onVisibility)
     return () => {
       document.removeEventListener("visibilitychange", onVisibility)
+      window.removeEventListener("pagehide", onVisibility)
     }
   }, [enabled, garden.data, statuses.data])
 

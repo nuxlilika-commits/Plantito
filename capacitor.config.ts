@@ -36,6 +36,7 @@ const config: CapacitorConfig = {
       splashImmersive: true,
     },
     LocalNotifications: {
+      smallIcon: "ic_stat_plantito",
       iconColor: "#3f5f34",
     },
   },
