@@ -4,14 +4,11 @@ import { useEffect, useRef } from "react"
 
 import { useSharedResource } from "@/hooks/use-shared-resource"
 import { whenCapacitorNative } from "@/lib/capacitor"
+import { gardenResource, gardenStatusResource } from "@/lib/member-data-warm"
 import {
   notifyDueCareNow,
   syncCareNotifications,
 } from "@/lib/care-notifications"
-import {
-  gardenResource,
-  gardenStatusResource,
-} from "@/lib/member-data-warm"
 import { getLocalNotifications } from "@/lib/native-notifications"
 
 /** Keeps native system care notifications scheduled / posted for members. */

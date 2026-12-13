@@ -738,6 +738,7 @@ export async function loadGardenPurchases() {
         "id, package_name, image_url, purchased_at, duration_minutes, status",
       )
       .eq("user_id", userId)
+      // Dead/cancelled plants leave My Plant; completed stay visible.
       .in("status", ["growing", "harvestable", "completed"])
       .order("purchased_at")
       .order("id")
@@ -757,6 +758,43 @@ export async function loadGardenPurchases() {
 
     if (!data || data.length < pageSize) return purchases
   }
+}
+
+export type DeadPlantNotice = {
+  purchaseId: string
+  packageName: string
+}
+
+/** Mark neglected plants dead (care overdue past grace). Returns newly dead. */
+export async function resolveDeadPlants(): Promise<DeadPlantNotice[]> {
+  const { supabase } = await getAuthenticatedUserId()
+  const { data, error } = await supabase.rpc("user_resolve_dead_plants")
+  raiseIfError(error)
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new Error("The plant death response was invalid.")
+  }
+  const response = data as Record<string, unknown>
+  if (!Array.isArray(response.plants)) {
+    throw new Error("The plant death response was invalid.")
+  }
+  const plants: DeadPlantNotice[] = response.plants.map((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      throw new Error("The plant death response was invalid.")
+    }
+    const row = item as Record<string, unknown>
+    if (
+      typeof row.purchaseId !== "string" ||
+      typeof row.packageName !== "string"
+    ) {
+      throw new Error("The plant death response was invalid.")
+    }
+    return {
+      purchaseId: row.purchaseId,
+      packageName: row.packageName,
+    }
+  })
+  if (plants.length > 0) notifyAppDataUpdated()
+  return plants
 }
 
 export type GardenStatus = {

@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react"
 import Image from "next/image"
 import { toast } from "sonner"
 
+import {
+  ClaimBubblesLayer,
+  type ClaimBubbleResult,
+} from "@/components/plants/ClaimBubblesLayer"
 import { PlantMatureImage } from "@/components/plants/PlantMatureImage"
 import { useMemberPlant } from "@/components/user/member-plant-context"
 import { UserPageFrame } from "@/components/user/user-page-frame"
@@ -17,6 +21,7 @@ import {
   getPlantCareStage,
   type PlantCareStage,
 } from "@/lib/plant-care"
+import { syncDeadPlantsFromServer } from "@/lib/plant-death-sync"
 import {
   PLANT_EARNINGS_PROGRESS_EVENT,
   accrueHealthyPlantEarnings,
@@ -155,6 +160,16 @@ export default function PlantPage() {
     const timer = window.setInterval(syncOverlayTime, 5_000)
     return () => window.clearInterval(timer)
   }, [])
+
+  useEffect(() => {
+    if (!plant) return
+    void syncDeadPlantsFromServer()
+    const timer = window.setInterval(
+      () => void syncDeadPlantsFromServer(),
+      10_000,
+    )
+    return () => window.clearInterval(timer)
+  }, [plant])
 
   useEffect(() => {
     const now = earningClockNow || Date.now()
@@ -387,21 +402,6 @@ export default function PlantPage() {
     focusedPurchase && focusedCareStage
       ? { purchase: focusedPurchase, stage: focusedCareStage, index: activeFocusIndex }
       : null
-  const otherAttentionCount = plants.reduce((count, purchase, index) => {
-    if (index === activeFocusIndex) return count
-    const needsClaim = canonicalBubbles.some(
-      (bubble) => bubble.purchaseId === purchase.id,
-    )
-    if (needsClaim) return count + 1
-    const careStage = getPlantCareStage(
-      purchase.id,
-      purchase.purchasedAt,
-      gardenStatusByPurchase.get(purchase.id),
-      overlayNow,
-    )
-    return careStage === null ? count : count + 1
-  }, 0)
-
   const focusedProgress = focusedPurchase
     ? earningProgress.find(
         (progress) =>
@@ -478,8 +478,10 @@ export default function PlantPage() {
     setFocusIndex(Math.max(0, Math.min(plants.length - 1, index)))
   }
 
-  async function claimHarvest(id: string) {
-    if (claimingId) return
+  async function claimHarvest(id: string): Promise<ClaimBubbleResult> {
+    if (claimingId) {
+      return { ok: false, message: "A harvest is already being claimed" }
+    }
     setClaimingId(id)
     try {
       const amount = await claimPlantEarnings(id)
@@ -487,19 +489,16 @@ export default function PlantPage() {
       toast.success("Harvest claimed", {
         description: `${pesoWholeFormatter.format(amount)} added to your earnings.`,
       })
+      return { ok: true, amount }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Please try again."
       toast.error("Unable to claim harvest", {
         description: message,
       })
+      return { ok: false, message }
     } finally {
       setClaimingId(null)
     }
-  }
-
-  async function claimPrimaryHarvest() {
-    if (!primaryClaim) return
-    await claimHarvest(primaryClaim.purchaseId)
   }
 
   async function applyPrimaryCare() {
@@ -631,52 +630,16 @@ export default function PlantPage() {
       }
     >
       <div className="mx-auto w-full max-w-lg space-y-0">
-        {primaryClaim ? (
-          <section
-            aria-label="Claim harvest"
-            className="space-y-3 bg-lime-400 px-4 py-4 text-slate-950"
-          >
-            <div>
-              <p className="text-sm font-semibold text-slate-950/70">
-                Harvest ready
-              </p>
-              <p className="mt-1 text-xl font-semibold tracking-tight">
-                {primaryClaim.label} is ready to claim
-              </p>
-              <p className="mt-1 text-base font-semibold tabular-nums">
-                {pesoWholeFormatter.format(primaryClaim.amount)}
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={Boolean(claimingId)}
-              aria-busy={Boolean(claimingId)}
-              onClick={() => void claimPrimaryHarvest()}
-              className="flex min-h-14 w-full items-center justify-center bg-slate-950 px-4 text-base font-semibold text-lime-300 transition-colors hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {claimingId
-                ? "Claiming…"
-                : `Claim harvest · ${pesoWholeFormatter.format(primaryClaim.amount)}`}
-            </button>
-          </section>
-        ) : null}
-
-        {!primaryClaim && !primaryCare && otherAttentionCount === 0 ? (
+        {!focusedPurchase ? (
           <section
             aria-label="Garden status"
-            className="bg-slate-800/70 px-4 py-3.5"
+            className="bg-slate-800/70 px-4 py-6 text-center"
           >
             <p className="text-base font-semibold text-slate-100">
-              {plants.length === 0
-                ? "No plants yet"
-                : focusedPurchase
-                  ? `${focusedPurchase.name} is okay for now`
-                  : "Your plant is okay for now"}
+              No plants yet
             </p>
-            <p className="mt-1 text-sm text-slate-300">
-              {plants.length === 0
-                ? "Buy Seeds to start a plan, then come back here to watch it grow."
-                : "When a harvest is ready, a big Claim button will appear here."}
+            <p className="mt-2 text-sm text-slate-300">
+              Buy Seeds on Packages to start a plant here.
             </p>
           </section>
         ) : null}
@@ -786,6 +749,29 @@ export default function PlantPage() {
                           : "h-full w-auto max-w-full translate-y-4"
                     }
                   />
+                  {primaryClaim ? (
+                    <ClaimBubblesLayer
+                      bubbles={[
+                        {
+                          ...primaryClaim,
+                          // Keep the bubble over the foliage in the single-plant view.
+                          x: 52,
+                          y: 28,
+                          size: "large",
+                        },
+                      ]}
+                      onClaim={async (bubbleId) => {
+                        const bubble =
+                          bubbleId === primaryClaim.id
+                            ? primaryClaim
+                            : canonicalBubbles.find((item) => item.id === bubbleId)
+                        if (!bubble) {
+                          return { ok: false, message: "Harvest unavailable" }
+                        }
+                        return claimHarvest(bubble.purchaseId)
+                      }}
+                    />
+                  ) : null}
                 </div>
                 {focusedCareStage === null && !isClearingFocused ? (
                   <div className="plant-twinkles" aria-hidden>

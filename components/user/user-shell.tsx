@@ -17,6 +17,7 @@ import {
 } from "@/lib/capacitor-splash"
 import { attachCareNotificationRouter } from "@/lib/care-notifications"
 import { attachHarvestNotificationRouter } from "@/lib/harvest-notifications"
+import { syncDeadPlantsFromServer } from "@/lib/plant-death-sync"
 import {
   MEMBER_TAB_HREFS,
   warmMemberDataCaches,
@@ -143,12 +144,24 @@ export function UserShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isMemberApp) return
+    void syncDeadPlantsFromServer()
+    const deathTimer = window.setInterval(
+      () => void syncDeadPlantsFromServer(),
+      10_000,
+    )
+    return () => window.clearInterval(deathTimer)
+  }, [isMemberApp])
+
+  useEffect(() => {
+    if (!isMemberApp) return
     let inFlight = false
     let hasShownError = false
     const accrue = async () => {
-      if (inFlight || document.visibilityState === "hidden") return
+      if (inFlight) return
       inFlight = true
       try {
+        await syncDeadPlantsFromServer()
+        if (document.visibilityState === "hidden") return
         await accrueHealthyPlantEarnings()
         hasShownError = false
       } catch (error) {

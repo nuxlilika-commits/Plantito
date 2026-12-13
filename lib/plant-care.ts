@@ -3,6 +3,8 @@ import type { GardenStatus } from "@/lib/supabase/data"
 /** Inclusive bounds for overlay delay after purchase / last care action. */
 export const OVERLAY_DELAY_MIN_MS = 30 * 60 * 1000
 export const OVERLAY_DELAY_MAX_MS = 90 * 60 * 1000
+/** After care is due, how long the user has before the plant dies. */
+export const CARE_DEATH_GRACE_MS = 60 * 1000 // TODO: raise after death flow is verified
 
 const OVERLAY_DELAY_MIN_SECONDS = OVERLAY_DELAY_MIN_MS / 1000
 const OVERLAY_DELAY_SPAN_SECONDS =
@@ -70,6 +72,18 @@ export function getPlantCareStage(
   const overlayDueAt = getOverlayDueAtMs(purchaseId, purchasedAt, status)
   if (overlayDueAt === null || overlayNow < overlayDueAt) return null
   return resolveOverlayKind(purchaseId, status)
+}
+
+/** True when care has been overdue longer than the death grace window. */
+export function isPlantDeadFromNeglect(
+  purchaseId: string,
+  purchasedAt: string,
+  status: GardenStatus | undefined,
+  now: number,
+): boolean {
+  const overlayDueAt = getOverlayDueAtMs(purchaseId, purchasedAt, status)
+  if (overlayDueAt === null) return false
+  return now >= overlayDueAt + CARE_DEATH_GRACE_MS
 }
 
 export function careStageCopy(stage: Exclude<PlantCareStage, null>) {
