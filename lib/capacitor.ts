@@ -18,7 +18,7 @@ export function isCapacitorNative(): boolean {
  * Wait briefly for the native bridge when the remote WebView injects Capacitor
  * after first JS runs. Avoids silently skipping notification scheduling.
  */
-export function whenCapacitorNative(timeoutMs = 2_500): Promise<boolean> {
+export function whenCapacitorNative(timeoutMs = 5_000): Promise<boolean> {
   if (typeof window === "undefined") return Promise.resolve(false)
   if (isCapacitorNative()) return Promise.resolve(true)
 

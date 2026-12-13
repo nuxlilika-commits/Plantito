@@ -4,7 +4,23 @@ import { isCapacitorNative, whenCapacitorNative } from "@/lib/capacitor"
 
 export const NATIVE_NOTIFICATION_SMALL_ICON = "ic_stat_plantito"
 
-type LocalNotificationsPlugin = typeof import("@capacitor/local-notifications").LocalNotifications
+type LocalNotificationsPlugin =
+  typeof import("@capacitor/local-notifications").LocalNotifications
+
+export type NativeNotificationInput = {
+  id: number
+  title: string
+  body: string
+  channelId: string
+  extra?: Record<string, unknown>
+  /** Future fire time. Omit (or past) to post a system tray notification now. */
+  at?: Date
+  /**
+   * Exact AlarmManager timing. Must be false for immediate posts — Capacitor
+   * otherwise opens Alarms & reminders and can block the schedule entirely.
+   */
+  exact?: boolean
+}
 
 const channelsReady = new Set<string>()
 
@@ -15,7 +31,7 @@ export async function getLocalNotifications(
     description: string
   },
 ): Promise<LocalNotificationsPlugin | null> {
-  const native = await whenCapacitorNative()
+  const native = await whenCapacitorNative(5_000)
   if (!native && !isCapacitorNative()) return null
 
   const { LocalNotifications } = await import("@capacitor/local-notifications")
@@ -29,10 +45,10 @@ export async function getLocalNotifications(
         importance: 5,
         visibility: 1,
         vibration: true,
+        lights: true,
       })
       channelsReady.add(channel.id)
     } catch {
-      // Channel may already exist.
       channelsReady.add(channel.id)
     }
   }
@@ -48,4 +64,49 @@ export async function getLocalNotifications(
   }
 
   return LocalNotifications
+}
+
+/**
+ * Post or schedule a real Android/iOS system notification (status-bar tray),
+ * never a web toast/sonner.
+ */
+export async function presentNativeNotifications(
+  channel: { id: string; name: string; description: string },
+  notifications: NativeNotificationInput[],
+): Promise<boolean> {
+  if (notifications.length === 0) return false
+  const LocalNotifications = await getLocalNotifications(channel)
+  if (!LocalNotifications) return false
+
+  try {
+    await LocalNotifications.schedule({
+      notifications: notifications.map((item) => {
+        const immediate = !item.at || item.at.getTime() <= Date.now()
+        const exact = immediate ? false : Boolean(item.exact)
+        return {
+          id: item.id,
+          title: item.title,
+          body: item.body,
+          smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
+          channelId: item.channelId,
+          foreground: true,
+          // Immediate posts must not request exact alarms or Android may divert
+          // into Settings and never show the tray notification.
+          isExactNotification: exact,
+          ...(immediate
+            ? {}
+            : {
+                schedule: {
+                  at: item.at,
+                  allowWhileIdle: true,
+                },
+              }),
+          extra: item.extra,
+        }
+      }),
+    })
+    return true
+  } catch {
+    return false
+  }
 }

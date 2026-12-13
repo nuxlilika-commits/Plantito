@@ -2,8 +2,8 @@
 
 import { whenCapacitorNative } from "@/lib/capacitor"
 import {
-  NATIVE_NOTIFICATION_SMALL_ICON,
   getLocalNotifications,
+  presentNativeNotifications,
 } from "@/lib/native-notifications"
 import {
   careStageCopy,
@@ -13,10 +13,16 @@ import {
 } from "@/lib/plant-care"
 import type { GardenStatus } from "@/lib/supabase/data"
 
-const CHANNEL_ID = "plantito-care"
+const CHANNEL = {
+  id: "plantito-care",
+  name: "Plant care alerts",
+  description: "Notifies you when a plant needs water, pesticide, or pruning",
+} as const
 const EXTRA_ROUTE = "/user/plant"
 const SOURCE_SCHEDULED = "care"
 const SOURCE_OVERDUE = "care-overdue"
+/** Keep an AlarmManager backup so overdue care still fires after a force-close. */
+const OVERDUE_BACKUP_DELAY_MS = 8_000
 
 export type CareNotifyPurchase = {
   id: string
@@ -42,14 +48,6 @@ function overdueId(purchaseId: string) {
   return notificationIdForKey(`care-overdue:${purchaseId}`)
 }
 
-async function ensureReady() {
-  return getLocalNotifications({
-    id: CHANNEL_ID,
-    name: "Plant care alerts",
-    description: "Notifies you when a plant needs water, pesticide, or pruning",
-  })
-}
-
 function activePurchases(purchases: CareNotifyPurchase[]) {
   return purchases.filter((purchase) => !purchase.completed)
 }
@@ -65,12 +63,12 @@ function notificationCopy(
   }
 }
 
-/** Schedule / refresh local notifications for upcoming plant-care overlays. */
+/** Schedule / refresh local notifications for upcoming + already-due care. */
 export async function syncCareNotifications(
   purchases: CareNotifyPurchase[],
   statuses: GardenStatus[],
 ) {
-  const LocalNotifications = await ensureReady()
+  const LocalNotifications = await getLocalNotifications(CHANNEL)
   if (!LocalNotifications) return
 
   const statusByPurchase = new Map(
@@ -79,7 +77,11 @@ export async function syncCareNotifications(
   const pending = await LocalNotifications.getPending()
   const managedIds = new Set(
     pending.notifications
-      .filter((item) => item.extra?.source === SOURCE_SCHEDULED)
+      .filter(
+        (item) =>
+          item.extra?.source === SOURCE_SCHEDULED ||
+          item.extra?.source === SOURCE_OVERDUE,
+      )
       .map((item) => item.id),
   )
 
@@ -87,19 +89,36 @@ export async function syncCareNotifications(
   const upcoming = activePurchases(purchases).flatMap((purchase) => {
     const status = statusByPurchase.get(purchase.id)
     const dueAt = getOverlayDueAtMs(purchase.id, purchase.purchasedAt, status)
-    if (dueAt === null || dueAt <= now + 5_000) return []
+    if (dueAt === null) return []
+    const stage = resolveOverlayKind(purchase.id, status)
+    if (dueAt > now + 5_000) {
+      return [
+        {
+          kind: "scheduled" as const,
+          purchase,
+          dueAt,
+          stage,
+        },
+      ]
+    }
+    // Already due: keep an AlarmManager backup so force-close still notifies.
     return [
       {
+        kind: "overdue" as const,
         purchase,
-        dueAt,
-        stage: resolveOverlayKind(purchase.id, status),
+        dueAt: now + OVERDUE_BACKUP_DELAY_MS,
+        stage,
       },
     ]
   })
-  const keepIds = new Set(
-    upcoming.map((item) => scheduledId(item.purchase.id)),
-  )
 
+  const keepIds = new Set(
+    upcoming.map((item) =>
+      item.kind === "scheduled"
+        ? scheduledId(item.purchase.id)
+        : overdueId(item.purchase.id),
+    ),
+  )
   const cancelIds = [...managedIds].filter((id) => !keepIds.has(id))
   if (cancelIds.length > 0) {
     await LocalNotifications.cancel({
@@ -109,44 +128,39 @@ export async function syncCareNotifications(
 
   if (upcoming.length === 0) return
 
-  await LocalNotifications.schedule({
-    notifications: upcoming.map(({ purchase, dueAt, stage }) => {
-      const copy = notificationCopy(purchase, stage)
+  await presentNativeNotifications(
+    CHANNEL,
+    upcoming.map((item) => {
+      const copy = notificationCopy(item.purchase, item.stage)
+      const overdue = item.kind === "overdue"
       return {
-        id: scheduledId(purchase.id),
+        id: overdue
+          ? overdueId(item.purchase.id)
+          : scheduledId(item.purchase.id),
         title: copy.title,
         body: copy.body,
-        smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
-        schedule: {
-          at: new Date(dueAt),
-          allowWhileIdle: true,
-        },
-        // Exact alarms so care reminders fire near the due time on Android 12+.
-        isExactNotification: true,
-        channelId: CHANNEL_ID,
+        channelId: CHANNEL.id,
+        at: new Date(item.dueAt),
+        exact: !overdue,
         extra: {
-          source: SOURCE_SCHEDULED,
-          purchaseId: purchase.id,
+          source: overdue ? SOURCE_OVERDUE : SOURCE_SCHEDULED,
+          purchaseId: item.purchase.id,
           route: EXTRA_ROUTE,
-          stage,
+          stage: item.stage,
         },
       }
     }),
-  })
+  )
 }
 
 /**
- * When the app is backgrounded with care already due, post a native alert
- * immediately (no AlarmManager delay) so the nudge is not dropped by Doze /
- * inexact-alarm batching.
+ * When the app backgrounds with care already due, post a real system tray
+ * notification immediately (and keep AlarmManager backups from sync).
  */
 export async function notifyOverdueCareOnBackground(
   purchases: CareNotifyPurchase[],
   statuses: GardenStatus[],
 ) {
-  const LocalNotifications = await ensureReady()
-  if (!LocalNotifications) return
-
   const statusByPurchase = new Map(
     statuses.map((status) => [status.purchaseId, status]),
   )
@@ -162,35 +176,19 @@ export async function notifyOverdueCareOnBackground(
       },
     ]
   })
-
-  const pending = await LocalNotifications.getPending()
-  const managedOverdueIds = new Set(
-    pending.notifications
-      .filter((item) => item.extra?.source === SOURCE_OVERDUE)
-      .map((item) => item.id),
-  )
-  const keepIds = new Set(overdue.map((item) => overdueId(item.purchase.id)))
-  const cancelIds = [...managedOverdueIds].filter((id) => !keepIds.has(id))
-  if (cancelIds.length > 0) {
-    await LocalNotifications.cancel({
-      notifications: cancelIds.map((id) => ({ id })),
-    })
-  }
-
   if (overdue.length === 0) return
 
-  // No `schedule` → plugin posts immediately (avoids inexact 1.5s alarms that
-  // Android 12+ can delay for minutes or drop while backgrounding).
-  await LocalNotifications.schedule({
-    notifications: overdue.map(({ purchase, stage }) => {
+  await presentNativeNotifications(
+    CHANNEL,
+    overdue.map(({ purchase, stage }) => {
       const copy = notificationCopy(purchase, stage)
       return {
         id: overdueId(purchase.id),
         title: copy.title,
         body: copy.body,
-        smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
-        channelId: CHANNEL_ID,
-        foreground: true,
+        channelId: CHANNEL.id,
+        // Immediate system tray post — no AlarmManager / exact-alarm detour.
+        exact: false,
         extra: {
           source: SOURCE_OVERDUE,
           purchaseId: purchase.id,
@@ -199,7 +197,7 @@ export async function notifyOverdueCareOnBackground(
         },
       }
     }),
-  })
+  )
 }
 
 /** Cancel pending overdue nudges when the user returns to the app. */

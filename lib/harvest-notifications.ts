@@ -2,12 +2,16 @@
 
 import { isCapacitorNative, whenCapacitorNative } from "@/lib/capacitor"
 import {
-  NATIVE_NOTIFICATION_SMALL_ICON,
   getLocalNotifications,
+  presentNativeNotifications,
 } from "@/lib/native-notifications"
 import type { PlantMarketPurchase } from "@/lib/supabase/data"
 
-const CHANNEL_ID = "plantito-harvest"
+const CHANNEL = {
+  id: "plantito-harvest",
+  name: "Harvest alerts",
+  description: "Notifies you when a growth plan is ready to claim",
+} as const
 const EXTRA_ROUTE = "/user/plant"
 
 type GrowingPurchase = Pick<
@@ -38,19 +42,11 @@ function formatPeso(amount: number) {
   }).format(amount)
 }
 
-async function ensureReady() {
-  return getLocalNotifications({
-    id: CHANNEL_ID,
-    name: "Harvest alerts",
-    description: "Notifies you when a growth plan is ready to claim",
-  })
-}
-
 /** Schedule / refresh local notifications for every still-growing purchase. */
 export async function syncHarvestNotifications(
   purchases: GrowingPurchase[],
 ) {
-  const LocalNotifications = await ensureReady()
+  const LocalNotifications = await getLocalNotifications(CHANNEL)
   if (!LocalNotifications) return
 
   const pending = await LocalNotifications.getPending()
@@ -68,33 +64,29 @@ export async function syncHarvestNotifications(
 
   const cancelIds = [...managedIds].filter((id) => !keepIds.has(id))
   if (cancelIds.length > 0) {
-    await LocalNotifications.cancel({ notifications: cancelIds.map((id) => ({ id })) })
+    await LocalNotifications.cancel({
+      notifications: cancelIds.map((id) => ({ id })),
+    })
   }
 
   if (upcoming.length === 0) return
 
-  await LocalNotifications.schedule({
-    notifications: upcoming.map((purchase) => {
-      const at = new Date(endsAtMs(purchase))
-      return {
-        id: notificationIdForPurchase(purchase.id),
-        title: "Harvest ready",
-        body: `"${purchase.packageName}" · claim ${formatPeso(purchase.claimAmount)}`,
-        smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
-        schedule: {
-          at,
-          allowWhileIdle: true,
-        },
-        isExactNotification: true,
-        channelId: CHANNEL_ID,
-        extra: {
-          source: "harvest",
-          purchaseId: purchase.id,
-          route: EXTRA_ROUTE,
-        },
-      }
-    }),
-  })
+  await presentNativeNotifications(
+    CHANNEL,
+    upcoming.map((purchase) => ({
+      id: notificationIdForPurchase(purchase.id),
+      title: "Harvest ready",
+      body: `"${purchase.packageName}" · claim ${formatPeso(purchase.claimAmount)}`,
+      channelId: CHANNEL.id,
+      at: new Date(endsAtMs(purchase)),
+      exact: true,
+      extra: {
+        source: "harvest",
+        purchaseId: purchase.id,
+        route: EXTRA_ROUTE,
+      },
+    })),
+  )
 }
 
 export async function cancelHarvestNotification(purchaseId: string) {
