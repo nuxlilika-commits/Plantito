@@ -1,23 +1,23 @@
 "use client"
 
-import { Fragment, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Image from "next/image"
-import { useAnimationControls, useReducedMotion, motion } from "motion/react"
-import { ChevronLeft, ChevronRight, PhilippinePeso, TriangleAlert } from "lucide-react"
 import { toast } from "sonner"
 
-import {
-  ClaimBubblesLayer,
-  type ClaimBubbleResult,
-} from "@/components/plants/ClaimBubblesLayer"
 import { PlantMatureImage } from "@/components/plants/PlantMatureImage"
 import { useMemberPlant } from "@/components/user/member-plant-context"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { useSharedResource } from "@/hooks/use-shared-resource"
 import { gardenResource, gardenStatusResource } from "@/lib/member-data-warm"
+import { syncCareNotifications } from "@/lib/care-notifications"
 import {
-  PLANT_EARNINGS_AWARDED_EVENT,
+  careStageCopy,
+  getInitialOverlayDelayMs,
+  getPlantCareStage,
+  type PlantCareStage,
+} from "@/lib/plant-care"
+import {
   PLANT_EARNINGS_PROGRESS_EVENT,
   accrueHealthyPlantEarnings,
   claimPlantEarnings,
@@ -25,58 +25,13 @@ import {
   type GardenOverlaySchedule,
   type GardenStatus,
   type GardenTool,
-  type PlantEarningsAward,
   type PlantEarningsProgress,
 } from "@/lib/supabase/data"
 
-import "./garden.module.css"
-
-const beds = [
-  { x: 23, y: 40, pathX: 39 },
-  { x: 77, y: 40, pathX: 61 },
-  { x: 23, y: 65, pathX: 39 },
-  { x: 77, y: 65, pathX: 61 },
-]
-const gate = { x: 50, y: 86 }
-const OVERLAY_DELAY_MS = 15 * 60 * 1000
-
-type PlantCareStage = "pruning" | "pesticide" | "watering" | null
-const OVERLAY_KINDS: Exclude<PlantCareStage, null>[] = [
-  "pruning",
-  "pesticide",
-  "watering",
-]
-
-function getInitialOverlayKind(purchaseId: string) {
-  let seed = 2166136261
-  for (let index = 0; index < purchaseId.length; index += 1) {
-    seed ^= purchaseId.charCodeAt(index)
-    seed = Math.imul(seed, 16777619)
-  }
-  return OVERLAY_KINDS[(seed >>> 0) % OVERLAY_KINDS.length]
-}
-
-function getPlantCareStage(
-  purchaseId: string,
-  purchasedAt: string,
-  status: GardenStatus | undefined,
-  overlayNow: number | null,
-) {
-  if (overlayNow === null) return null
-  const purchaseTimestamp = Date.parse(purchasedAt)
-  if (!Number.isFinite(purchaseTimestamp)) return null
-
-  const storedDueAt = status?.overlayDueAt
-    ? Date.parse(status.overlayDueAt)
-    : Number.NaN
-  const overlayDueAt = Number.isFinite(storedDueAt)
-    ? storedDueAt
-    : purchaseTimestamp + OVERLAY_DELAY_MS
-  if (overlayNow < overlayDueAt) return null
-  return status?.overlayKind ?? getInitialOverlayKind(purchaseId)
-}
+const CARE_CLEAR_MS = 1_000
 
 function getFallbackHealthySeconds(
+  purchaseId: string,
   purchasedAt: string,
   durationMinutes: number,
   status: GardenStatus | undefined,
@@ -87,7 +42,8 @@ function getFallbackHealthySeconds(
 
   const earningsStartAt =
     purchaseTimestamp + Math.max(0, durationMinutes) * 60_000
-  const firstOverlayAt = purchaseTimestamp + OVERLAY_DELAY_MS
+  const firstOverlayAt =
+    purchaseTimestamp + getInitialOverlayDelayMs(purchaseId)
   const storedOverlayAt = status?.overlayDueAt
     ? Date.parse(status.overlayDueAt)
     : Number.NaN
@@ -126,84 +82,40 @@ const toolImages: Record<GardenToolSelection, string> = {
   scissors: "/garden/prunning-sheer.png",
 }
 
+const pesoWholeFormatter = new Intl.NumberFormat("en-PH", {
+  style: "currency",
+  currency: "PHP",
+  maximumFractionDigits: 0,
+})
+
+function careStageToTool(
+  stage: Exclude<PlantCareStage, null>,
+): GardenToolSelection {
+  return stage === "pruning" ? "scissors" : stage
+}
+
 export default function PlantPage() {
   const { plant, error, refresh } = useMemberPlant()
   const history = useSharedResource(gardenResource)
   const gardenStatuses = useSharedResource(gardenStatusResource)
-  const reduceMotion = useReducedMotion()
-  const gardenerControls = useAnimationControls()
-  const positionRef = useRef(gate)
-  const walkRequestRef = useRef(0)
-  const toolEffectTimerRef = useRef<number | null>(null)
   const thresholdSyncInFlightRef = useRef(false)
   const lastThresholdSyncAtRef = useRef(0)
   const thresholdRetryDelayRef = useRef(1_000)
   const thresholdErrorShownRef = useRef(false)
-  const earningPulseTimersRef = useRef(new Set<number>())
-  const earningPulseSequenceRef = useRef(0)
-  const [section, setSection] = useState(0)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [walkingId, setWalkingId] = useState<string | null>(null)
+  const [focusIndex, setFocusIndex] = useState(0)
   const [claimingId, setClaimingId] = useState<string | null>(null)
-  const [facingLeft, setFacingLeft] = useState(false)
   const [gardenStatusOverrides, setGardenStatusOverrides] = useState<
     Map<string, GardenStatus>
   >(new Map())
   const [overlayNow, setOverlayNow] = useState<number | null>(null)
-  const [toolEffect, setToolEffect] = useState<{
-    id: string
-    tool: GardenToolSelection
-  } | null>(null)
-  const [earningPulses, setEarningPulses] = useState<
-    (PlantEarningsAward & { pulseId: number })[]
-  >([])
   const [earningProgress, setEarningProgress] = useState<
     (PlantEarningsProgress & { syncedAt: number })[]
   >([])
   const [earningClockNow, setEarningClockNow] = useState(0)
-
-  useEffect(() => () => {
-    walkRequestRef.current += 1
-    gardenerControls.stop()
-    if (toolEffectTimerRef.current !== null) {
-      window.clearTimeout(toolEffectTimerRef.current)
-    }
-    for (const timer of earningPulseTimersRef.current) {
-      window.clearTimeout(timer)
-    }
-    earningPulseTimersRef.current.clear()
-  }, [gardenerControls])
-
-  useEffect(() => {
-    const handleEarningsAwarded = (event: Event) => {
-      const awards = (
-        event as CustomEvent<{ awards: PlantEarningsAward[] }>
-      ).detail?.awards
-      if (!Array.isArray(awards)) return
-
-      const pulses = awards.map((award) => ({
-        ...award,
-        pulseId: ++earningPulseSequenceRef.current,
-      }))
-      setEarningPulses((current) => [...current, ...pulses])
-      for (const pulse of pulses) {
-        const timer = window.setTimeout(() => {
-          setEarningPulses((current) =>
-            current.filter(({ pulseId }) => pulseId !== pulse.pulseId),
-          )
-          earningPulseTimersRef.current.delete(timer)
-        }, 1_500)
-        earningPulseTimersRef.current.add(timer)
-      }
-    }
-
-    window.addEventListener(PLANT_EARNINGS_AWARDED_EVENT, handleEarningsAwarded)
-    return () =>
-      window.removeEventListener(
-        PLANT_EARNINGS_AWARDED_EVENT,
-        handleEarningsAwarded,
-      )
-  }, [])
+  const [clearingCare, setClearingCare] = useState<{
+    purchaseId: string
+    stage: Exclude<PlantCareStage, null>
+  } | null>(null)
 
   useEffect(() => {
     const handleEarningsProgress = (event: Event) => {
@@ -310,6 +222,7 @@ export default function PlantPage() {
             ? progress.progressSeconds +
               Math.max(0, now - progress.syncedAt) / 1_000
             : getFallbackHealthySeconds(
+                purchase.id,
                 purchase.purchasedAt,
                 purchase.durationMinutes,
                 status,
@@ -372,7 +285,7 @@ export default function PlantPage() {
   ])
 
   if (!plant) {
-    return <p role={error ? "alert" : "status"} className="p-4">{error ?? "Loading garden…"}</p>
+    return <p role={error ? "alert" : "status"} className="p-4">{error ?? "Loading plant…"}</p>
   }
 
   type GardenPurchase = {
@@ -435,14 +348,6 @@ export default function PlantPage() {
       purchaseId: canonical.id,
     }]
   })
-  const harvests = new Map(canonicalBubbles.map((bubble) => [bubble.purchaseId, bubble]))
-  const activePlanIds = new Set(
-    plant.activeSessions.flatMap(({ purchase }) => {
-      const canonical = purchasesByName.get(purchase.packageName.trim().toLowerCase())
-      return canonical ? [canonical.id] : []
-    }),
-  )
-
   const plants = [...purchases.values()].sort((a, b) =>
     a.purchasedAt.localeCompare(b.purchasedAt) || a.id.localeCompare(b.id),
   )
@@ -459,126 +364,154 @@ export default function PlantPage() {
       gardenStatusByPurchase.set(purchaseId, override)
     }
   }
-  const lastSection = Math.max(0, Math.ceil(plants.length / beds.length) - 1)
-  const currentSection = Math.min(section, lastSection)
-  const visiblePlants = plants.slice(currentSection * beds.length, (currentSection + 1) * beds.length)
-  const claimableTargets = canonicalBubbles.flatMap(({ purchaseId }) => {
-    const index = plants.findIndex(({ id }) => id === purchaseId)
-    if (index < 0) return []
-    return [{
-      section: Math.floor(index / beds.length),
-      bedIndex: index % beds.length,
-    }]
-  })
-  const claimableToLeft = claimableTargets
-    .filter(({ section }) => section < currentSection)
-    .sort((a, b) => b.section - a.section)[0]
-  const claimableToRight = claimableTargets
-    .filter(({ section }) => section > currentSection)
-    .sort((a, b) => a.section - b.section)[0]
-  const actionTargets = plants.flatMap(({ id, purchasedAt }, index) => {
-    const needsAction = getPlantCareStage(
-      id,
-      purchasedAt,
-      gardenStatusByPurchase.get(id),
+  const activeFocusIndex =
+    plants.length === 0 ? 0 : Math.min(focusIndex, plants.length - 1)
+  const focusedPurchase = plants[activeFocusIndex] ?? null
+
+  const focusedBubble =
+    focusedPurchase == null
+      ? null
+      : (canonicalBubbles.find(
+          (bubble) => bubble.purchaseId === focusedPurchase.id,
+        ) ?? null)
+  const focusedCareStage = focusedPurchase
+    ? getPlantCareStage(
+        focusedPurchase.id,
+        focusedPurchase.purchasedAt,
+        gardenStatusByPurchase.get(focusedPurchase.id),
+        overlayNow,
+      )
+    : null
+  const primaryClaim = focusedBubble
+  const primaryCare =
+    focusedPurchase && focusedCareStage
+      ? { purchase: focusedPurchase, stage: focusedCareStage, index: activeFocusIndex }
+      : null
+  const otherAttentionCount = plants.reduce((count, purchase, index) => {
+    if (index === activeFocusIndex) return count
+    const needsClaim = canonicalBubbles.some(
+      (bubble) => bubble.purchaseId === purchase.id,
+    )
+    if (needsClaim) return count + 1
+    const careStage = getPlantCareStage(
+      purchase.id,
+      purchase.purchasedAt,
+      gardenStatusByPurchase.get(purchase.id),
       overlayNow,
-    ) !== null
-    if (!needsAction) return []
-    return [{
-      section: Math.floor(index / beds.length),
-      bedIndex: index % beds.length,
-    }]
-  })
-  const actionToLeft = actionTargets
-    .filter(({ section }) => section < currentSection)
-    .sort((a, b) => b.section - a.section)[0]
-  const actionToRight = actionTargets
-    .filter(({ section }) => section > currentSection)
-    .sort((a, b) => a.section - b.section)[0]
-  const visibleBubbles = canonicalBubbles.flatMap((bubble) => {
-    const index = visiblePlants.findIndex(({ id }) => id === bubble.purchaseId)
-    if (index < 0) return []
-    const bed = beds[index]
-    return [{ ...bubble, x: bed.x, y: bed.y - 12 }]
-  })
+    )
+    return careStage === null ? count : count + 1
+  }, 0)
 
-  function walkTo(index: number, id: string, fromGate = false) {
-    const bed = beds[index]
-    const request = ++walkRequestRef.current
-    const destination = { x: bed.pathX, y: bed.y }
+  const focusedProgress = focusedPurchase
+    ? earningProgress.find(
+        (progress) =>
+          progress.purchaseId === focusedPurchase.id ||
+          progress.packageName.trim().toLowerCase() ===
+            focusedPurchase.name.trim().toLowerCase(),
+      )
+    : undefined
+  const focusedPurchaseTimestamp = focusedPurchase
+    ? Date.parse(focusedPurchase.purchasedAt)
+    : Number.NaN
+  const focusedGrowthDurationMs = focusedPurchase
+    ? focusedPurchase.durationMinutes * 60_000
+    : 0
+  const focusedGrowthEndsAt = focusedPurchaseTimestamp + focusedGrowthDurationMs
+  const focusedIsGrowing =
+    Boolean(focusedPurchase) &&
+    Number.isFinite(focusedGrowthEndsAt) &&
+    earningClockNow < focusedGrowthEndsAt
+  const focusedGrowthRemainingSeconds = Math.max(
+    0,
+    Math.ceil((focusedGrowthEndsAt - earningClockNow) / 1_000),
+  )
+  const focusedTimerHealthy =
+    !focusedIsGrowing &&
+    focusedCareStage === null &&
+    (focusedProgress?.healthy ?? true)
+  const focusedFallbackSeconds = focusedPurchase
+    ? getFallbackHealthySeconds(
+        focusedPurchase.id,
+        focusedPurchase.purchasedAt,
+        focusedPurchase.durationMinutes,
+        gardenStatusByPurchase.get(focusedPurchase.id),
+        earningClockNow,
+      )
+    : 0
+  const focusedEarnedSeconds = Math.min(
+    599,
+    focusedProgress
+      ? focusedProgress.progressSeconds +
+          (focusedTimerHealthy
+            ? Math.max(0, earningClockNow - focusedProgress.syncedAt) / 1_000
+            : 0)
+      : focusedFallbackSeconds % 600,
+  )
+  const focusedSecondsUntilPeso = Math.ceil(600 - focusedEarnedSeconds)
+  const formatMmSs = (totalSeconds: number) =>
+    `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(totalSeconds % 60).padStart(2, "0")}`
+  const focusedGrowthProgressPercent =
+    focusedGrowthDurationMs > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            ((earningClockNow - focusedPurchaseTimestamp) /
+              focusedGrowthDurationMs) *
+              100,
+          ),
+        )
+      : 100
+  const focusedEarningProgressPercent = (focusedEarnedSeconds / 600) * 100
+  const focusedTimerProgressPercent = focusedIsGrowing
+    ? focusedGrowthProgressPercent
+    : focusedEarningProgressPercent
+  const showEarningsTimer = Boolean(focusedPurchase) && !primaryClaim
+  const focusedTimerLabel = focusedIsGrowing ? "Grow" : "₱1"
+  const focusedTimerCountdown = focusedIsGrowing
+    ? formatMmSs(focusedGrowthRemainingSeconds)
+    : formatMmSs(focusedSecondsUntilPeso)
+  const focusedTimerHealthyVisual = focusedIsGrowing || focusedTimerHealthy
 
-    setSelectedId(null)
-    setWalkingId(id)
-    setFacingLeft(destination.x < positionRef.current.x)
-    gardenerControls.stop()
-
-    if (fromGate) {
-      positionRef.current = gate
-      gardenerControls.set({ left: `${gate.x}%`, top: `${gate.y}%` })
-    }
-
-    if (reduceMotion) {
-      positionRef.current = destination
-      gardenerControls.set({ left: `${destination.x}%`, top: `${destination.y}%` })
-      setSelectedId(id)
-      setWalkingId(null)
-      return
-    }
-
-    const start = positionRef.current
-    gardenerControls.set({ left: `${start.x}%`, top: `${start.y}%` })
-    void gardenerControls.start({
-      left: [`${start.x}%`, "50%", "50%", `${destination.x}%`],
-      top: [`${start.y}%`, `${start.y}%`, `${destination.y}%`, `${destination.y}%`],
-      transition: {
-        duration: 0.85,
-        times: [0, 0.23, 0.77, 1],
-        ease: "linear",
-      },
-    }).finally(() => {
-      if (walkRequestRef.current !== request) return
-      positionRef.current = destination
-      gardenerControls.set({ left: `${destination.x}%`, top: `${destination.y}%` })
-      setSelectedId(id)
-      setWalkingId(null)
-    })
+  function showPlant(index: number) {
+    if (plants.length === 0) return
+    setFocusIndex(Math.max(0, Math.min(plants.length - 1, index)))
   }
 
-  function changeSection(next: number) {
-    walkRequestRef.current += 1
-    gardenerControls.stop()
-    positionRef.current = gate
-    gardenerControls.set({ left: `${gate.x}%`, top: `${gate.y}%` })
-    setSection(next)
-    setSelectedId(null)
-    setWalkingId(null)
-    setFacingLeft(false)
-    setToolEffect(null)
-  }
-
-  async function claimHarvest(id: string): Promise<ClaimBubbleResult> {
-    if (claimingId) return { ok: false, message: "A harvest is already being claimed" }
+  async function claimHarvest(id: string) {
+    if (claimingId) return
     setClaimingId(id)
     try {
       const amount = await claimPlantEarnings(id)
       await refresh({ sync: true })
       toast.success("Harvest claimed", {
-        description: `₱${amount.toLocaleString("en-PH", { maximumFractionDigits: 2 })} added to earnings.`,
+        description: `${pesoWholeFormatter.format(amount)} added to your earnings.`,
       })
-      return { ok: true, amount }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Please try again."
       toast.error("Unable to claim harvest", {
         description: message,
       })
-      return { ok: false, message }
     } finally {
       setClaimingId(null)
     }
+  }
 
+  async function claimPrimaryHarvest() {
+    if (!primaryClaim) return
+    await claimHarvest(primaryClaim.purchaseId)
+  }
+
+  async function applyPrimaryCare() {
+    if (!primaryCare || clearingCare) return
+    await applyGardenTool(
+      primaryCare.purchase.id,
+      careStageToTool(primaryCare.stage),
+    )
   }
 
   async function applyGardenTool(id: string, tool: GardenToolSelection) {
+    if (clearingCare) return true
     const purchase = purchases.get(id)
     const stage = purchase
       ? getPlantCareStage(
@@ -610,6 +543,12 @@ export default function PlantPage() {
       })
       return true
     }
+
+    setClearingCare({ purchaseId: id, stage: selectedStage })
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, CARE_CLEAR_MS)
+    })
+
     const previousStatus = gardenStatusByPurchase.get(id)
     const nextStatus: GardenStatus = {
       purchaseId: id,
@@ -631,8 +570,16 @@ export default function PlantPage() {
     setGardenStatusOverrides((current) =>
       new Map(current).set(id, nextStatus),
     )
-    setToolEffect({ id, tool })
-    const syncedAt = earningClockNow
+    const nextStatuses = Array.from(
+      new Map(
+        [...(gardenStatuses.data ?? []), nextStatus].map((status) => [
+          status.purchaseId,
+          status,
+        ]),
+      ).values(),
+    )
+    void syncCareNotifications(history.data ?? [], nextStatuses)
+    const syncedAt = Date.now()
     setEarningProgress((current) =>
       current.map((progress) =>
         progress.purchaseId === id
@@ -641,391 +588,390 @@ export default function PlantPage() {
       ),
     )
     setEarningClockNow(syncedAt)
-    if (toolEffectTimerRef.current !== null) {
-      window.clearTimeout(toolEffectTimerRef.current)
-    }
-    toolEffectTimerRef.current = window.setTimeout(() => {
-      setToolEffect(null)
-      toolEffectTimerRef.current = null
-    }, 900)
+    setClearingCare(null)
 
     if (tool === "watering") {
       toast.success("Plant watered", {
-        description: "The plant was watered.",
+        description: "Good — this plant can keep earning now.",
       })
     } else if (tool === "pesticide") {
-      toast.success("Pesticide applied", {
-        description: "The plant received a growth boost.",
+      toast.success("Pesticide sprayed", {
+        description: "Pests cleared — earnings can continue.",
       })
     } else {
-      toast.success("Plant pruned", {
-        description: "The mature plant was trimmed.",
+      toast.success("Vines removed", {
+        description: "Vines cleared — the plant can keep growing.",
       })
     }
     return true
   }
 
+  const primaryCareCopy = primaryCare
+    ? careStageCopy(primaryCare.stage)
+    : null
+  const isClearingFocused =
+    Boolean(focusedPurchase) &&
+    clearingCare?.purchaseId === focusedPurchase?.id
+
   return (
-    <UserPageFrame header={<UserPageHeader hideAvatar flush showBottomRule />}>
-      <div className="mx-auto w-full max-w-lg space-y-3">
-        <section className="garden" aria-label="Walkable garden">
-          {currentSection < lastSection && (
+    <UserPageFrame
+      header={
+        <UserPageHeader
+          hideAvatar
+          flush
+          transparent={false}
+          showBottomRule={false}
+          className="!py-0"
+          brand={
+            <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
+              My Plant
+            </h1>
+          }
+        />
+      }
+    >
+      <div className="mx-auto w-full max-w-lg space-y-0">
+        {primaryClaim ? (
+          <section
+            aria-label="Claim harvest"
+            className="space-y-3 bg-lime-400 px-4 py-4 text-slate-950"
+          >
+            <div>
+              <p className="text-sm font-semibold text-slate-950/70">
+                Harvest ready
+              </p>
+              <p className="mt-1 text-xl font-semibold tracking-tight">
+                {primaryClaim.label} is ready to claim
+              </p>
+              <p className="mt-1 text-base font-semibold tabular-nums">
+                {pesoWholeFormatter.format(primaryClaim.amount)}
+              </p>
+            </div>
             <button
               type="button"
-              className="nursery"
-              aria-label="Next garden"
-              title="Next garden"
-              onClick={() => changeSection(currentSection + 1)}
+              disabled={Boolean(claimingId)}
+              aria-busy={Boolean(claimingId)}
+              onClick={() => void claimPrimaryHarvest()}
+              className="flex min-h-14 w-full items-center justify-center bg-slate-950 px-4 text-base font-semibold text-lime-300 transition-colors hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <ChevronRight aria-hidden="true" />
+              {claimingId
+                ? "Claiming…"
+                : `Claim harvest · ${pesoWholeFormatter.format(primaryClaim.amount)}`}
             </button>
-          )}
-          {currentSection > 0 && (
-            <button
-              type="button"
-              className="nursery previousNursery"
-              aria-label="Previous garden"
-              title="Previous garden"
-              onClick={() => changeSection(currentSection - 1)}
-            >
-              <ChevronLeft aria-hidden="true" />
-            </button>
-          )}
-          {beds.map((bed, index) => {
-            const purchase = visiblePlants[index]
-            const coordinate = { left: `${bed.x}%`, top: `${bed.y}%` }
-            if (!purchase) return null
-            const species = plant.species.find(({ name }) => name === purchase.name)
-            const ready = !purchase.completed && harvests.has(purchase.id)
-            const activePlan = activePlanIds.has(purchase.id)
-            const status = gardenStatusByPurchase.get(purchase.id)
-            const careStage = getPlantCareStage(
-              purchase.id,
-              purchase.purchasedAt,
-              status,
-              overlayNow,
-            )
-            const needsWater = careStage === "watering"
-            const plantProgress = earningProgress.find(
-              (progress) =>
-                progress.purchaseId === purchase.id ||
-                progress.packageName.trim().toLowerCase() ===
-                  purchase.name.trim().toLowerCase(),
-            )
-            const fallbackEligibleSeconds = getFallbackHealthySeconds(
-              purchase.purchasedAt,
-              purchase.durationMinutes,
-              status,
-              earningClockNow,
-            )
-            const purchaseTimestamp = Date.parse(purchase.purchasedAt)
-            const growthDurationMs = purchase.durationMinutes * 60_000
-            const growthEndsAt = purchaseTimestamp + growthDurationMs
-            const isGrowing =
-              Number.isFinite(growthEndsAt) && earningClockNow < growthEndsAt
-            const growthRemainingSeconds = Math.max(
-              0,
-              Math.ceil((growthEndsAt - earningClockNow) / 1_000),
-            )
-            const growthRemainingText = `${String(Math.floor(growthRemainingSeconds / 60)).padStart(2, "0")}:${String(growthRemainingSeconds % 60).padStart(2, "0")}`
-            const timerHealthy =
-              !isGrowing &&
-              careStage === null &&
-              (plantProgress?.healthy ?? true)
-            const earnedSeconds = Math.min(
-              599,
-              plantProgress
-                ? plantProgress.progressSeconds +
-                    (timerHealthy
-                      ? Math.max(0, earningClockNow - plantProgress.syncedAt) /
-                        1_000
-                      : 0)
-                : fallbackEligibleSeconds % 600,
-            )
-            const earningProgressPercent = (earnedSeconds / 600) * 100
-            const growthProgressPercent =
-              growthDurationMs > 0
-                ? Math.max(
-                    0,
-                    Math.min(
-                      100,
-                      ((earningClockNow - purchaseTimestamp) /
-                        growthDurationMs) *
-                        100,
-                    ),
-                  )
-                : 100
-            const timerProgressPercent = isGrowing
-              ? growthProgressPercent
-              : earningProgressPercent
-            const secondsUntilPeso = Math.ceil(600 - earnedSeconds)
-            const earningTimerText = `${String(Math.floor(secondsUntilPeso / 60)).padStart(2, "0")}:${String(secondsUntilPeso % 60).padStart(2, "0")}`
-            const plantTimerLabel = isGrowing
-              ? `${purchase.name}, growing; ₱1 earnings start in ${growthRemainingText}`
-              : `${purchase.name}, ₱1 in ${earningTimerText}${timerHealthy ? "" : ", timer paused"}`
-            const matchingEarnings = earningPulses.filter(
-              (award) =>
-                award.purchaseId === purchase.id ||
-                award.packageName.trim().toLowerCase() ===
-                  purchase.name.trim().toLowerCase(),
-            )
-            const earnedAmount = matchingEarnings.reduce(
-              (total, award) => total + award.amount,
-              0,
-            )
-            const earningPulseKey = matchingEarnings
-              .map(({ pulseId }) => pulseId)
-              .join("-")
-            return (
-              <Fragment key={purchase.id}>
-              <button
-                type="button"
-                key={purchase.id}
-                onClick={() => {
-                  if (ready) {
-                    void claimHarvest(purchase.id)
-                  } else {
-                    walkTo(index, purchase.id)
-                  }
-                }}
-                disabled={claimingId === purchase.id}
-                aria-busy={claimingId === purchase.id}
-                aria-label={
-                  ready
-                    ? `Claim ${purchase.name} harvest`
-                    : plantTimerLabel
-                }
-                aria-pressed={purchase.id === selectedId || purchase.id === walkingId}
-                className="bed"
-                style={coordinate}
-              >
-                <PlantMatureImage
-                  species={{
-                    name: purchase.name,
-                    skin: species?.skin ?? "Sprout",
-                    imageUrl: purchase.imageUrl || species?.imageUrl || undefined,
-                  }}
-                  className={[
-                    "plant",
-                    activePlan && "activePlant",
-                    needsWater && "needsWater",
-                  ].filter(Boolean).join(" ")}
-                />
-                <span
-                  className={[
-                    "plantEarningTimer",
-                    !timerHealthy && "plantEarningTimerPaused",
-                  ].filter(Boolean).join(" ")}
-                  style={{
-                    background: `conic-gradient(${timerHealthy ? "#e8ff93" : "#94a3b8"} ${timerProgressPercent}%, rgb(255 255 255 / 28%) ${timerProgressPercent}% 100%)`,
-                  }}
-                  aria-hidden="true"
+          </section>
+        ) : null}
+
+        {!primaryClaim && !primaryCare && otherAttentionCount === 0 ? (
+          <section
+            aria-label="Garden status"
+            className="bg-slate-800/70 px-4 py-3.5"
+          >
+            <p className="text-base font-semibold text-slate-100">
+              {plants.length === 0
+                ? "No plants yet"
+                : focusedPurchase
+                  ? `${focusedPurchase.name} is okay for now`
+                  : "Your plant is okay for now"}
+            </p>
+            <p className="mt-1 text-sm text-slate-300">
+              {plants.length === 0
+                ? "Buy Seeds to start a plan, then come back here to watch it grow."
+                : "When a harvest is ready, a big Claim button will appear here."}
+            </p>
+          </section>
+        ) : null}
+
+        {focusedPurchase ? (
+          <section
+            aria-label={focusedPurchase.name}
+            className="overflow-visible bg-slate-800/70"
+          >
+            <div className="relative flex h-[36rem] shrink-0 flex-col items-center justify-end gap-4 px-4 pt-12 pb-5 sm:h-[40rem]">
+              {showEarningsTimer ? (
+                <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
+                  <div
+                    role="status"
+                    aria-label={
+                      focusedIsGrowing
+                        ? `Growing, ${focusedTimerCountdown} remaining`
+                        : focusedTimerHealthyVisual
+                          ? `Next peso in ${focusedTimerCountdown}`
+                          : `Earnings paused, ${focusedTimerCountdown} remaining`
+                    }
+                    className="flex size-14 shrink-0 items-center justify-center rounded-full shadow-md ring-2 ring-white"
+                    style={{
+                      background: `conic-gradient(${
+                        focusedTimerHealthyVisual ? "#4d7c0f" : "#475569"
+                      } ${focusedTimerProgressPercent}%, #e2e8f0 ${focusedTimerProgressPercent}% 100%)`,
+                    }}
+                  >
+                    <span
+                      className="flex size-[2.6rem] flex-col items-center justify-center rounded-full bg-white"
+                      style={{ color: "#0f172a" }}
+                    >
+                      <span className="text-[11px] font-bold leading-none">
+                        {focusedTimerLabel}
+                      </span>
+                      <span className="mt-0.5 font-mono text-[10px] font-bold tabular-nums leading-none">
+                        {focusedTimerCountdown}
+                      </span>
+                    </span>
+                  </div>
+                  {!focusedTimerHealthyVisual && !focusedIsGrowing ? (
+                    <p
+                      role="status"
+                      className="relative max-w-[8.5rem] bg-slate-950 px-2.5 py-1.5 text-xs font-semibold leading-snug text-lime-300 shadow-md"
+                    >
+                      <span
+                        className="absolute top-1/2 -left-1.5 size-0 -translate-y-1/2 border-y-[6px] border-r-[6px] border-y-transparent border-r-slate-950"
+                        aria-hidden
+                      />
+                      Plant needs attention
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              {primaryCare && primaryCareCopy ? (
+                <div
+                  className={`absolute top-3 right-3 z-20 flex w-max max-w-[9.5rem] flex-col items-end gap-1 ${
+                    isClearingFocused ? "care-tool-clear" : ""
+                  }`}
                 >
-                  <span className="plantEarningTimerInner">
-                    <span className="plantEarningTimerAmount">
-                      {isGrowing ? "Grow" : "₱1"}
-                    </span>
-                    <span className="plantEarningTimerCountdown">
-                      {isGrowing ? growthRemainingText : earningTimerText}
-                    </span>
-                  </span>
-                </span>
-                {careStage === "pruning" && (
+                  {!isClearingFocused ? (
+                    <p className="text-right text-xs font-semibold text-lime-300">
+                      Tap to {primaryCareCopy.action.toLowerCase()}
+                    </p>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => void applyPrimaryCare()}
+                    aria-label={primaryCareCopy.action}
+                    disabled={isClearingFocused}
+                    className={`${
+                      isClearingFocused ? "" : "tool-glow"
+                    } flex size-24 items-center justify-center disabled:pointer-events-none`}
+                  >
+                    <Image
+                      src={toolImages[careStageToTool(primaryCare.stage)]}
+                      alt=""
+                      width={96}
+                      height={96}
+                      className="size-24 object-contain"
+                    />
+                  </button>
+                </div>
+              ) : null}
+              <div className="relative mt-auto flex h-72 w-full max-w-[90%] items-end justify-center sm:h-80">
+                <div className="relative flex h-full w-full items-end justify-center">
+                  <PlantMatureImage
+                    species={{
+                      name: focusedPurchase.name,
+                      skin:
+                        plant.species.find(
+                          ({ name }) => name === focusedPurchase.name,
+                        )?.skin ?? "Sprout",
+                      imageUrl:
+                        focusedPurchase.imageUrl ||
+                        plant.species.find(
+                          ({ name }) => name === focusedPurchase.name,
+                        )?.imageUrl ||
+                        undefined,
+                    }}
+                    sizes="320px"
+                    className={
+                      focusedCareStage === "watering" && isClearingFocused
+                        ? "care-plant-recover h-full w-auto max-w-full translate-y-4"
+                        : focusedCareStage === "watering"
+                          ? "plant-needs-water relative z-0 h-full w-auto max-w-full translate-y-4"
+                          : "h-full w-auto max-w-full translate-y-4"
+                    }
+                  />
+                </div>
+                {focusedCareStage === null && !isClearingFocused ? (
+                  <div className="plant-twinkles" aria-hidden>
+                    <span />
+                    <span />
+                    <span />
+                    <span />
+                    <span />
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                ) : null}
+                {focusedCareStage === "watering" && !isClearingFocused ? (
+                  <Image
+                    src="/garden/dry-leaves.png"
+                    alt=""
+                    width={512}
+                    height={512}
+                    sizes="320px"
+                    className="pointer-events-none absolute bottom-0 left-1/2 z-20 h-[30%] w-[110%] max-w-none -translate-x-1/2 translate-y-10 object-cover object-bottom"
+                    aria-hidden
+                  />
+                ) : null}
+                {focusedCareStage === "watering" && isClearingFocused ? (
+                  <div className="care-clear-mist absolute inset-0 translate-y-4" aria-hidden>
+                    <span style={{ left: "28%", animationDelay: "0ms" }} />
+                    <span style={{ left: "40%", animationDelay: "80ms" }} />
+                    <span style={{ left: "52%", animationDelay: "140ms" }} />
+                    <span style={{ left: "34%", animationDelay: "220ms" }} />
+                    <span style={{ left: "48%", animationDelay: "300ms" }} />
+                    <span style={{ left: "58%", animationDelay: "180ms" }} />
+                  </div>
+                ) : null}
+                {focusedCareStage === "pruning" ? (
                   <Image
                     src="/garden/plant-overlay.png"
                     alt=""
                     width={360}
                     height={280}
-                    sizes="160px"
-                    className="plantOverlay"
+                    sizes="280px"
+                    className={`pointer-events-none absolute inset-0 m-auto h-[110%] w-auto max-w-[110%] translate-y-4 object-contain ${
+                      isClearingFocused ? "care-trim-dissolve" : ""
+                    }`}
                   />
-                )}
-                {careStage === "pesticide" && (
-                  <div className="insectOverlayLayer" aria-hidden="true">
-                    <Image
-                      src="/garden/insect-overlay-1.png"
-                      alt=""
-                      width={480}
-                      height={430}
-                      sizes="80px"
-                      className="insectOverlay insectOverlayOne"
-                    />
-                    <Image
-                      src="/garden/insect-overlay-2.png"
-                      alt=""
-                      width={470}
-                      height={450}
-                      sizes="80px"
-                      className="insectOverlay insectOverlayTwo"
-                    />
-                    <Image
-                      src="/garden/insect-overlay-3.png"
-                      alt=""
-                      width={470}
-                      height={460}
-                      sizes="80px"
-                      className="insectOverlay insectOverlayThree"
-                    />
-                  </div>
-                )}
-                {earnedAmount > 0 && (
-                  <span
-                    key={earningPulseKey}
-                    className="plantEarningsPop"
-                    aria-label={`Plant earned ₱${earnedAmount}`}
+                ) : null}
+                {focusedCareStage === "pesticide" ? (
+                  <div
+                    className="pointer-events-none absolute inset-0 translate-y-4"
+                    aria-hidden
                   >
-                    +₱{earnedAmount}
-                  </span>
-                )}
-                {toolEffect?.id === purchase.id && (
-                  <Image
-                    src={toolImages[toolEffect.tool]}
-                    alt=""
-                    width={64}
-                    height={64}
-                    className={`toolEffect toolEffect-${toolEffect.tool}`}
-                  />
-                )}
-                {careStage === null &&
-                  status?.prunedAt &&
-                  status.pesticideAt && (
-                    <span className="plantSparkles" aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                  )}
-                <svg className="plantName" aria-hidden="true" viewBox="0 0 120 40">
-                  <defs>
-                    <path
-                      id={`plant-name-path-${currentSection}-${index}`}
-                      d="M 10 34 Q 60 -8 110 34"
-                    />
-                  </defs>
-                  <text>
-                    <textPath
-                      href={`#plant-name-path-${currentSection}-${index}`}
-                      startOffset="50%"
-                      textAnchor="middle"
+                    <span
+                      className={`${
+                        isClearingFocused ? "insect-flee-nw" : "insect-spin"
+                      } absolute top-[10%] left-[10%]`}
                     >
-                      {purchase.name}
-                    </textPath>
-                  </text>
-                </svg>
-              </button>
-              {careStage && (
-                <button
-                  type="button"
-                  className={`plantToolButton plantTool-${careStage}`}
-                  style={{
-                    left: `${bed.x}%`,
-                    top: `${Math.max(12, bed.y - 12)}%`,
-                  }}
-                  aria-label={
-                    careStage === "pruning"
-                      ? `Prune ${purchase.name}`
-                      : careStage === "pesticide"
-                        ? `Apply pesticide to ${purchase.name}`
-                        : `Water ${purchase.name}`
-                  }
-                  title={
-                    careStage === "pruning"
-                      ? "Prune plant"
-                      : careStage === "pesticide"
-                        ? "Apply pesticide"
-                        : "Water plant"
-                  }
-                  onClick={() => {
-                    const tool =
-                      careStage === "pruning"
-                        ? "scissors"
-                        : careStage
-                    void applyGardenTool(purchase.id, tool)
-                  }}
-                >
-                  <Image
-                    src={toolImages[
-                      careStage === "pruning"
-                        ? "scissors"
-                        : careStage
-                    ]}
-                    alt=""
-                    width={64}
-                    height={64}
-                    className="toolImage"
-                  />
-                </button>
-              )}
-              </Fragment>
-            )
-          })}
-          <ClaimBubblesLayer
-            bubbles={visibleBubbles}
-            onClaim={(bubbleId) => claimHarvest(bubbleId)}
-          />
-          {claimableToLeft && (
-            <span
-              className="harvestEdgeIndicator harvestEdgeIndicatorLeft"
-              style={{ top: `${beds[claimableToLeft.bedIndex].y}%` }}
-              aria-hidden="true"
-            >
-              <PhilippinePeso aria-hidden="true" />
-            </span>
-          )}
-          {claimableToRight && (
-            <span
-              className="harvestEdgeIndicator harvestEdgeIndicatorRight"
-              style={{ top: `${beds[claimableToRight.bedIndex].y}%` }}
-              aria-hidden="true"
-            >
-              <PhilippinePeso aria-hidden="true" />
-            </span>
-          )}
-          {actionToLeft && (
-            <span
-              className="actionEdgeIndicator actionEdgeIndicatorLeft"
-              style={{ top: `${beds[actionToLeft.bedIndex].y}%` }}
-              aria-hidden="true"
-            >
-              <TriangleAlert aria-hidden="true" />
-            </span>
-          )}
-          {actionToRight && (
-            <span
-              className="actionEdgeIndicator actionEdgeIndicatorRight"
-              style={{ top: `${beds[actionToRight.bedIndex].y}%` }}
-              aria-hidden="true"
-            >
-              <TriangleAlert aria-hidden="true" />
-            </span>
-          )}
-          <motion.div
-            className={facingLeft ? "gardener facingLeft" : "gardener"}
-            initial={false}
-            animate={gardenerControls}
-            style={{ left: `${gate.x}%`, top: `${gate.y}%` }}
-            onUpdate={(latest) => {
-              const left = Number.parseFloat(String(latest.left))
-              const top = Number.parseFloat(String(latest.top))
-              if (Number.isFinite(left) && Number.isFinite(top)) {
-                positionRef.current = { x: left, y: top }
-              }
-            }}
+                      <Image
+                        src="/garden/insect-overlay-1.png"
+                        alt=""
+                        width={52}
+                        height={52}
+                      />
+                    </span>
+                    <span
+                      className={`${
+                        isClearingFocused ? "insect-flee-ne" : "insect-spin-slow"
+                      } absolute top-[6%] right-[8%]`}
+                    >
+                      <Image
+                        src="/garden/insect-overlay-2.png"
+                        alt=""
+                        width={52}
+                        height={52}
+                      />
+                    </span>
+                    <span
+                      className={`${
+                        isClearingFocused ? "insect-flee-sw" : "insect-spin-fast"
+                      } absolute bottom-[14%] left-[30%]`}
+                    >
+                      <Image
+                        src="/garden/insect-overlay-3.png"
+                        alt=""
+                        width={52}
+                        height={52}
+                      />
+                    </span>
+                    <span
+                      className={`${
+                        isClearingFocused ? "insect-flee-se" : "insect-spin-sm"
+                      } absolute top-[28%] right-[18%]`}
+                    >
+                      <Image
+                        src="/garden/insect-overlay-1.png"
+                        alt=""
+                        width={36}
+                        height={36}
+                      />
+                    </span>
+                    <span
+                      className={`${
+                        isClearingFocused ? "insect-flee-up" : "insect-spin-xs"
+                      } absolute top-[40%] left-[14%]`}
+                    >
+                      <Image
+                        src="/garden/insect-overlay-2.png"
+                        alt=""
+                        width={26}
+                        height={26}
+                      />
+                    </span>
+                    <span
+                      className={`${
+                        isClearingFocused ? "insect-flee-se" : "insect-spin-sm"
+                      } absolute bottom-[22%] right-[22%]`}
+                    >
+                      <Image
+                        src="/garden/insect-overlay-3.png"
+                        alt=""
+                        width={36}
+                        height={36}
+                      />
+                    </span>
+                    <span
+                      className={`${
+                        isClearingFocused ? "insect-flee-up" : "insect-spin-xs"
+                      } absolute top-[18%] left-[42%]`}
+                    >
+                      <Image
+                        src="/garden/insect-overlay-3.png"
+                        alt=""
+                        width={26}
+                        height={26}
+                      />
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+              <div className="w-full text-center">
+                <h2 className="font-brand text-3xl font-bold leading-none tracking-tight text-slate-50">
+                  {focusedPurchase.name}
+                </h2>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {plants.length > 1 ? (
+          <nav
+            aria-label="Choose plant"
+            className="bg-slate-800 p-3"
           >
-            <Image
-              src="/garden/gardener.webp"
-              alt=""
-              width={120}
-              height={180}
-              className={walkingId ? "walking" : undefined}
-            />
-          </motion.div>
-        </section>
+            <p className="mb-2 text-center text-sm font-semibold text-slate-200">
+              Plant {activeFocusIndex + 1} of {plants.length}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={activeFocusIndex <= 0}
+                onClick={() => showPlant(activeFocusIndex - 1)}
+                className="min-h-14 bg-black px-3 text-base font-semibold text-white transition-colors hover:bg-black disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+              >
+                Previous plant
+              </button>
+              <button
+                type="button"
+                disabled={activeFocusIndex >= plants.length - 1}
+                onClick={() => showPlant(activeFocusIndex + 1)}
+                className="min-h-14 bg-lime-400 px-3 text-base font-semibold text-slate-950 transition-colors hover:bg-lime-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+              >
+                Next plant
+              </button>
+            </div>
+          </nav>
+        ) : null}
 
         {history.error && (
-          <p role="alert" className="text-sm text-rose-300">
-            Unable to load garden history.{" "}
-            <button type="button" className="underline" onClick={() => void history.refresh({ force: true })}>Retry</button>
+          <p role="alert" className="text-base text-rose-300">
+            Unable to load plant details.{" "}
+            <button
+              type="button"
+              className="underline"
+              onClick={() => void history.refresh({ force: true })}
+            >
+              Retry
+            </button>
           </p>
         )}
       </div>

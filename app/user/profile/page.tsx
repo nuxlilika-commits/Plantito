@@ -5,14 +5,12 @@ import {
   CircleHelp,
   ChevronRight,
   Settings,
-  Users,
   WalletCards,
 } from "lucide-react"
 
 import { MemberAvatar } from "@/components/user/member-avatar"
-import { DailyCheckInCard } from "@/components/user/daily-checkin-card"
 import { ProfileChromeHeader } from "@/components/user/profile-chrome-header"
-import { ProfilePortfolioChart } from "@/components/user/profile-portfolio-chart"
+import { ProfileReferralMilestones } from "@/components/user/profile-referral-milestones"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { useWalletState } from "@/hooks/use-wallet-state"
 import { cn } from "cn"
@@ -29,12 +27,6 @@ function formatMemberSince(iso: string) {
 
 const MENU = [
   {
-    href: "/user/referral",
-    title: "Referral",
-    description: "Invite friends and earn",
-    icon: Users,
-  },
-  {
     href: "/user/e-wallets",
     title: "My e-wallets",
     description: "Payout accounts",
@@ -45,12 +37,6 @@ const MENU = [
     title: "FAQ",
     description: "Help and common questions",
     icon: CircleHelp,
-  },
-  {
-    href: "/user/settings",
-    title: "Settings",
-    description: "Sessions and security",
-    icon: Settings,
   },
 ] as const
 
@@ -87,7 +73,15 @@ export default function ProfilePage() {
           title="My Profile"
           backHref="/user/plant"
           backLabel="Back to plant"
-          right={null}
+          right={
+            <Link
+              href="/user/settings"
+              aria-label="Settings"
+              className="inline-flex size-10 items-center justify-center rounded-full text-slate-950/85 transition-colors hover:bg-slate-950/10"
+            >
+              <Settings className="size-5" strokeWidth={1.75} aria-hidden />
+            </Link>
+          }
         />
       }
     >
@@ -127,13 +121,7 @@ export default function ProfilePage() {
           </div>
         </section>
 
-        <DailyCheckInCard />
-
-        <ProfilePortfolioChart
-          deposit={account.deposit}
-          earnings={account.earnings}
-          transactions={account.transactions}
-        />
+        <ProfileReferralMilestones />
 
         <nav
           aria-label="Account"

@@ -23,7 +23,7 @@ function getReferralLink(username: string) {
   return link.href
 }
 
-/** Compact home strip cell — sits beside Invested / Earnings. */
+/** Compact referral invite row (profile / home). */
 export function HomeReferralCard() {
   const { data: summary, error } = useMemberQuery(loadReferralSummary)
   const [copied, setCopied] = useState(false)
@@ -76,48 +76,46 @@ export function HomeReferralCard() {
   return (
     <article
       aria-label="Refer friends"
-      className="flex h-full min-w-0 items-center gap-2 px-3 py-3"
+      className="flex min-h-16 min-w-0 items-center gap-3 px-3.5 py-3.5"
     >
       <Link href="/user/referral" className="min-w-0 flex-1">
-        <p className="text-[10px] font-medium tracking-[0.12em] text-slate-500 uppercase">
-          Refer
-        </p>
+        <p className="text-xs font-semibold text-slate-400">Refer friends</p>
         {error ? (
-          <p className="mt-1 text-xs text-rose-300" role="alert">
+          <p className="mt-1 text-sm text-rose-300" role="alert">
             Unavailable
           </p>
         ) : summary ? (
-          <p className="mt-1 truncate font-mono text-[15px] font-semibold tracking-[0.12em] text-slate-50">
+          <p className="mt-1 truncate font-mono text-base font-semibold tracking-[0.12em] text-slate-50">
             {summary.username.toUpperCase()}
           </p>
         ) : (
-          <p className="mt-1 text-xs text-slate-500" role="status">
+          <p className="mt-1 text-sm text-slate-500" role="status">
             Loading…
           </p>
         )}
       </Link>
 
       {summary ? (
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={onCopyLink}
             aria-label={copied ? "Referral link copied" : "Copy referral link"}
-            className="inline-flex size-8 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-slate-950/55 hover:text-slate-50"
+            className="inline-flex size-10 items-center justify-center text-slate-300 transition-colors hover:bg-slate-950/55 hover:text-slate-50"
           >
             {copied ? (
-              <Check className="size-3.5" aria-hidden />
+              <Check className="size-4" aria-hidden />
             ) : (
-              <Copy className="size-3.5" aria-hidden />
+              <Copy className="size-4" aria-hidden />
             )}
           </button>
           <button
             type="button"
             onClick={onShare}
             aria-label="Share referral invite"
-            className="inline-flex size-8 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-slate-950/55 hover:text-slate-50"
+            className="inline-flex size-10 items-center justify-center text-slate-300 transition-colors hover:bg-slate-950/55 hover:text-slate-50"
           >
-            <Share2 className="size-3.5" aria-hidden />
+            <Share2 className="size-4" aria-hidden />
           </button>
         </div>
       ) : null}

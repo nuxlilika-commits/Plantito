@@ -60,6 +60,12 @@ const pesoFormatter = new Intl.NumberFormat("en-PH", {
   maximumFractionDigits: 2,
 })
 
+const pesoWholeFormatter = new Intl.NumberFormat("en-PH", {
+  style: "currency",
+  currency: "PHP",
+  maximumFractionDigits: 0,
+})
+
 function normalizePlantPackageName(name: string) {
   return name
     .trim()
@@ -88,10 +94,12 @@ function PlantPackageCard({
     : null
   const affordable = balance >= MIN_PACKAGE_PRICE
   const promo = pkg?.notes?.trim() || ""
+  const plantName = board.species.name
+  const shortfall = Math.max(0, MIN_PACKAGE_PRICE - balance)
 
   return (
     <article className="overflow-hidden bg-transparent shadow-[0_10px_28px_rgba(31,44,28,0.12)]">
-      <div className="relative min-h-[10.5rem] overflow-hidden bg-gradient-to-br from-[#334b2b] via-[#172115] to-[#0d140c]">
+      <div className="relative min-h-[12.5rem] overflow-hidden bg-gradient-to-br from-[#334b2b] via-[#172115] to-[#0d140c]">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_75%_45%,rgba(163,230,53,0.18),transparent_58%)]"
@@ -102,68 +110,75 @@ function PlantPackageCard({
         />
         <PlantMatureImage
           species={board.species}
-          className="absolute right-2 bottom-0 z-0 h-[92%] w-auto max-w-[57%] drop-shadow-[0_12px_22px_rgba(0,0,0,0.35)]"
+          className="absolute right-3 bottom-0 z-0 h-[94%] w-auto max-w-[48%] drop-shadow-[0_12px_22px_rgba(0,0,0,0.35)]"
           loading={imageLoading}
-          sizes="120px"
+          sizes="(max-width: 430px) 45vw, 200px"
         />
         <div
           aria-hidden
           className="absolute inset-0 z-10 bg-gradient-to-r from-[#10170f]/95 via-[#10170f]/75 to-transparent"
         />
-        <div className="relative z-20 flex min-h-[10.5rem] w-full flex-col items-start justify-between gap-4 p-3">
-          <div className="max-w-[65%]">
+        <div className="relative z-20 flex min-h-[12.5rem] w-full flex-col items-start justify-between gap-5 p-4">
+          <div className="max-w-[62%]">
             {promo ? (
-              <p className="text-[10px] font-semibold tracking-[0.16em] text-[#c7e4a5] uppercase">
+              <p className="text-[11px] font-semibold tracking-[0.16em] text-[#c7e4a5] uppercase">
                 {promo}
               </p>
             ) : null}
-            <h3 className="mt-1 line-clamp-2 text-lg font-bold leading-tight text-white">
-              {pkg?.name ?? board.species.name}
+            <h3 className="mt-1.5 line-clamp-2 text-xl font-bold leading-tight text-white">
+              {plantName}
             </h3>
+            {pkg ? (
+              <p className="mt-2 text-sm text-white/70">
+                Ready in {formatDuration(pkg.durationMinutes)}
+              </p>
+            ) : null}
           </div>
-          {pkg ? (
+          {pkg && metrics ? (
             <div>
-              <p className="font-brand text-3xl leading-none font-bold tabular-nums tracking-tight text-[#c7e4a5]">
+              <p className="font-brand text-4xl leading-none font-bold tabular-nums tracking-tight text-[#c7e4a5]">
                 +{pkg.earningsPercent}%
               </p>
-              <p className="mt-1 text-xs text-white/75">Earnings</p>
+              <p className="mt-1.5 text-sm text-white/75">
+                You earn back · from {pesoWholeFormatter.format(metrics.price)}
+              </p>
             </div>
           ) : null}
         </div>
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-2 border-t border-[#24301f]/35 bg-[#10170f] px-3.5 py-3">
         {board.owned ? (
-          <Button
-            type="button"
-            size="sm"
-            disabled
-            className="h-9 w-full cursor-not-allowed rounded-none text-[13px] font-semibold tracking-wide disabled:!bg-slate-800 disabled:!text-slate-400 disabled:opacity-100"
-          >
-            Already in your garden
-          </Button>
+          <p className="text-center text-sm font-medium text-[#c7e4a5]">
+            You already have this plant
+          </p>
         ) : !investmentRunning && pkg && metrics ? (
-          <Button
-            type="button"
-            size="sm"
-            disabled={!canStart || !affordable}
-            className={cn(
-              "h-9 w-full rounded-none text-[13px] font-semibold tracking-wide disabled:!cursor-not-allowed disabled:opacity-100",
-              affordable
-                ? "bg-lime-400 text-slate-950 hover:bg-lime-300 disabled:!bg-slate-700 disabled:!text-slate-400"
-                : "bg-slate-700 text-slate-300 ring-1 ring-slate-600",
-            )}
-            onClick={() => onStart(pkg)}
-          >
-            {!affordable
-              ? `Short ${pesoFormatter.format(MIN_PACKAGE_PRICE - balance)}`
-              : "grow"}
-          </Button>
+          <>
+            <p className="text-sm text-white/75">
+              {affordable
+                ? `Tap below to choose how much to invest (min ${pesoWholeFormatter.format(MIN_PACKAGE_PRICE)}).`
+                : `You need ${pesoWholeFormatter.format(shortfall)} more in your wallet to start.`}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!canStart || !affordable}
+              className={cn(
+                "h-12 w-full rounded-none text-base font-semibold tracking-wide disabled:!cursor-not-allowed disabled:opacity-100",
+                affordable
+                  ? "bg-[#c7e4a5] text-[#10170f] hover:bg-[#d7efbc] disabled:!bg-[#2a3524] disabled:!text-white/50"
+                  : "bg-[#2a3524] text-white/70 ring-1 ring-white/15",
+              )}
+              onClick={() => onStart(pkg)}
+            >
+              {affordable ? "Start growing" : "Not enough balance"}
+            </Button>
+          </>
         ) : null}
 
         {!board.owned && investmentRunning ? (
-          <p className="text-sm text-slate-500">
-            Another plan is growing. Wait for it to finish.
+          <p className="text-sm text-white/60">
+            Finish your current plant first, then you can start a new one.
           </p>
         ) : null}
       </div>
@@ -551,7 +566,14 @@ export default function PackagePage() {
         <UserPageHeader
           hideAvatar
           flush
-          showBottomRule
+          transparent={false}
+          showBottomRule={false}
+          className="!py-0"
+          brand={
+            <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
+              Buy Seeds
+            </h1>
+          }
         />
       }
     >
@@ -562,7 +584,7 @@ export default function PackagePage() {
           Plant plans or garden ownership could not be loaded: {marketError}
         </p>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-6">
           {showActivePlan && activePlan && activeSpecies ? (
             <ActivePlanCard
               plan={activePlan}
@@ -579,16 +601,20 @@ export default function PackagePage() {
           ) : null}
 
           {boards.length === 0 ? (
-            <div className="rounded-2xl bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
-              <p className="text-sm font-medium text-slate-200">
+            <div className="bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
+              <p className="text-base font-medium text-slate-200">
                 No plants are available
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1.5 text-sm text-slate-500">
                 There are no live plant packages right now. Check back later.
               </p>
             </div>
           ) : listedBoards.length === 0 ? null : (
-            <div className="space-y-3">
+            <div className="space-y-4">
+              <p className="text-base text-slate-200">
+                Choose a plant to grow. You invest once, then claim your
+                earnings when it is ready.
+              </p>
               <div className="relative">
                 <Search
                   aria-hidden
@@ -598,21 +624,21 @@ export default function PackagePage() {
                   type="search"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Search plants or plans"
-                  aria-label="Search plants or plans"
-                  className="h-11 rounded-xl border-slate-700 bg-slate-900/60 py-2.5 pr-3 pl-9 text-slate-100 placeholder:text-slate-500 focus-visible:border-slate-600 focus-visible:ring-0"
+                  placeholder="Search plants"
+                  aria-label="Search plants"
+                  className="h-12 rounded-none border-slate-700 bg-slate-900/60 py-3 pr-3 pl-9 text-base text-slate-100 placeholder:text-slate-500 focus-visible:border-slate-600 focus-visible:ring-0"
                 />
               </div>
 
               {filteredBoards.length === 0 ? (
                 <p
-                  className="rounded-2xl bg-slate-800/50 px-4 py-6 text-center text-sm text-slate-400"
+                  className="bg-slate-800/50 px-4 py-8 text-center text-base text-slate-400"
                   role="status"
                 >
-                  No plants or plans match “{searchQuery.trim()}”.
+                  No plants match “{searchQuery.trim()}”.
                 </p>
               ) : (
-                <ul className="grid grid-cols-2 gap-3">
+                <ul className="grid grid-cols-1 gap-5">
                   {filteredBoards.map((board, index) => (
                     <li key={board.species.id} className="min-w-0">
                       <PlantPackageCard
@@ -652,12 +678,12 @@ export default function PackagePage() {
         >
           <DrawerHeader className="gap-1.5 px-5 pb-3 pt-2 text-left">
             <DrawerTitle className="text-xl font-semibold tracking-tight text-slate-50">
-              Start plan?
+              Grow this plant?
             </DrawerTitle>
-            <DrawerDescription className="text-sm text-slate-400">
+            <DrawerDescription className="text-base text-slate-300">
               {pendingPackage
-                ? `Choose how much to invest in ${pendingPackage.name}`
-                : "Choose your investment amount, then continue to payment."}
+                ? `Choose how much to put into ${pendingPackage.name}. You’ll get it back plus earnings when the plant is ready.`
+                : "Choose how much to invest, then continue to payment."}
             </DrawerDescription>
           </DrawerHeader>
 

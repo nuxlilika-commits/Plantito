@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Image, { type StaticImageData } from "next/image"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
@@ -22,6 +22,8 @@ import {
   markHowItWorksShown,
   shouldShowHowItWorks,
 } from "@/components/advertisment/how-it-works-state"
+import { useMemberQuery } from "@/hooks/use-member-query"
+import { loadDailyCheckInStatus } from "@/lib/supabase/data"
 import { cn } from "cn"
 
 type AdSlide = {
@@ -83,6 +85,24 @@ type HowItWorksProps = {
 export function HowItWorks({ auto = true, className }: HowItWorksProps) {
   const [open, setOpen] = useState(false)
   const [index, setIndex] = useState(0)
+  const { data: checkInStatus, refresh: refreshCheckIn } = useMemberQuery(
+    loadDailyCheckInStatus,
+  )
+  const showDailyCheckIn = Boolean(
+    checkInStatus && !checkInStatus.claimedToday,
+  )
+  const slides = useMemo(
+    () =>
+      showDailyCheckIn
+        ? ADS
+        : ADS.filter((slide) => slide.id !== "daily-check-in"),
+    [showDailyCheckIn],
+  )
+
+  useEffect(() => {
+    if (index < slides.length) return
+    setIndex(0)
+  }, [index, slides.length])
 
   useEffect(() => {
     if (!auto || open) return
@@ -140,15 +160,16 @@ export function HowItWorks({ auto = true, className }: HowItWorksProps) {
   }
 
   function goPrev() {
-    setIndex((current) => (current - 1 + ADS.length) % ADS.length)
+    setIndex((current) => (current - 1 + slides.length) % slides.length)
   }
 
   function goNext() {
-    setIndex((current) => (current + 1) % ADS.length)
+    setIndex((current) => (current + 1) % slides.length)
   }
 
-  const ad = ADS[index] ?? ADS[0]
-  const canNavigate = ADS.length > 1
+  const ad = slides[index] ?? slides[0]
+  const canNavigate = slides.length > 1
+  if (!ad) return null
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -179,7 +200,15 @@ export function HowItWorks({ auto = true, className }: HowItWorksProps) {
           </div>
         ) : (
           <div className="overflow-hidden rounded-xl">
-            <DailyCheckInCard />
+            <DailyCheckInCard
+              onClaimed={() => {
+                void refreshCheckIn().then(() => {
+                  setIndex((current) =>
+                    Math.min(current, Math.max(0, slides.length - 2)),
+                  )
+                })
+              }}
+            />
           </div>
         )}
 
@@ -196,7 +225,7 @@ export function HowItWorks({ auto = true, className }: HowItWorksProps) {
             <ChevronLeft className="size-5" />
           </Button>
           <p className="min-w-10 text-center font-mono text-[11px] tracking-wide text-white/55 tabular-nums">
-            {index + 1}/{ADS.length}
+            {index + 1}/{slides.length}
           </p>
           <Button
             type="button"

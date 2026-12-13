@@ -26,10 +26,10 @@ type NavItem = {
 
 const NAV_ITEMS: NavItem[] = [
   { title: "Home", href: "/user/home", icon: Home },
-  { title: "seeds", href: "/user/package", icon: Sprout },
-  { title: "Plant", href: "/user/plant", plant: true, featured: true },
-  { title: "Wallet", href: "/user/wallet", icon: Wallet },
-  { title: "Transactions", href: "/user/transaction", icon: ReceiptText },
+  { title: "Buy Seeds", href: "/user/package", icon: Sprout },
+  { title: "My Plant", href: "/user/plant", plant: true, featured: true },
+  { title: "My Money", href: "/user/wallet", icon: Wallet },
+  { title: "History", href: "/user/transaction", icon: ReceiptText },
 ]
 
 /** Featured FAB size (size-14). */
@@ -199,24 +199,24 @@ export function UserBottomNav() {
                 href={item.href}
                 prefetch
                 aria-current={active ? "page" : undefined}
-                className="group flex min-w-0 flex-col items-center gap-1 px-1 py-1.5 transition-colors"
+                className="group flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 px-1 py-1.5 transition-colors"
               >
                 <span className="relative inline-flex">
                   <Icon
                     className={cn(
-                      "size-5 shrink-0 transition-colors",
+                      "size-6 shrink-0 transition-colors",
                       active
                         ? "text-lime-300"
-                        : "text-slate-500 group-hover:text-slate-300",
+                        : "text-slate-400 group-hover:text-slate-200",
                     )}
-                    strokeWidth={active ? 2.25 : 2}
+                    strokeWidth={active ? 2.35 : 2.1}
                     aria-hidden
                   />
                 </span>
                 <span
                   className={cn(
-                    "max-w-full truncate text-[10px] font-medium tracking-wide text-white",
-                    active ? "opacity-100" : "opacity-80",
+                    "max-w-full truncate text-[11px] leading-tight font-semibold tracking-wide",
+                    active ? "text-lime-200" : "text-slate-300",
                   )}
                 >
                   {item.title}

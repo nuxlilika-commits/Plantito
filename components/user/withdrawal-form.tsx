@@ -16,6 +16,7 @@ import { PaymentModeIcon } from "@/components/payment-mode-icon"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { UserFlowSteps } from "@/components/user/user-flow-steps"
 import { useWalletState } from "@/hooks/use-wallet-state"
 import {
   APP_DATA_UPDATED_EVENT,
@@ -220,6 +221,8 @@ export function WithdrawalForm() {
     !exceeds &&
     Boolean(selected)
 
+  const flowStep = !validAmount || exceeds ? 1 : !selected ? 2 : 3
+
   function setQuickAmount(fraction: number) {
     if (available <= 0) return
     const next = Number((available * fraction).toFixed(2))
@@ -313,20 +316,37 @@ export function WithdrawalForm() {
         : null
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
+    <form onSubmit={onSubmit} className="space-y-5">
+      <header className="space-y-1">
+        <h1 className="user-page-title text-slate-50">Cash out earnings</h1>
+        <p className="user-page-lead">
+          Withdraw from your earnings only. Choose an amount and where to send
+          it.
+        </p>
+      </header>
+
+      <UserFlowSteps
+        current={flowStep}
+        steps={[
+          { label: "Amount" },
+          { label: "E-wallet" },
+          { label: "Request" },
+        ]}
+      />
+
       {availabilityNotice ? (
         <section
-          className="flex gap-2.5 rounded-2xl bg-amber-400/10 px-3.5 py-3 text-sm text-amber-100"
+          className="flex gap-2.5 rounded-2xl bg-amber-400/10 px-3.5 py-3.5 text-base text-amber-100"
           role="status"
           aria-label="Withdrawal notice"
         >
-          <Info className="mt-0.5 size-4 shrink-0 text-amber-300" aria-hidden />
+          <Info className="mt-0.5 size-5 shrink-0 text-amber-300" aria-hidden />
           <p className="text-amber-100/90">{availabilityNotice}</p>
         </section>
       ) : null}
       {gateMessage ? (
         <p
-          className="rounded-2xl bg-amber-400/10 px-3.5 py-2.5 text-sm text-amber-100"
+          className="rounded-2xl bg-amber-400/10 px-3.5 py-3 text-base text-amber-100"
           role="status"
         >
           {gateMessage}
@@ -341,50 +361,52 @@ export function WithdrawalForm() {
           scheduleLoading
         }
         className={cn(
-          "min-w-0 space-y-4 border-0 p-0",
+          "min-w-0 space-y-5 border-0 p-0",
           (!isAvailableToday || !gateAllowsSubmit) && "opacity-50",
         )}
       >
         {walletError || methodsError ? (
-          <p className="text-sm text-rose-300" role="alert">
+          <p className="text-base text-rose-300" role="alert">
             Could not load withdrawal details: {walletError ?? methodsError}
           </p>
         ) : null}
 
         <section
           aria-label="Withdrawable earnings"
-          className="overflow-hidden rounded-2xl bg-slate-800/70 px-3.5 py-3"
+          className="overflow-hidden rounded-2xl bg-slate-800/70 px-4 py-4"
         >
-          <p className="text-[11px] font-medium tracking-[0.12em] text-slate-500 uppercase">
-            Available
+          <p className="text-sm font-semibold text-slate-200">
+            Available to withdraw
           </p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight text-lime-300 tabular-nums">
+          <p className="mt-1.5 text-3xl font-semibold tracking-tight text-lime-300 tabular-nums">
             {pesoFormatter.format(available)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">From earnings only</p>
+          <p className="mt-1.5 text-sm text-slate-400">
+            From earnings only — not from your deposit balance
+          </p>
         </section>
 
-        <section className="overflow-hidden rounded-2xl bg-slate-800/70 px-3.5 py-3">
+        <section className="overflow-hidden rounded-2xl bg-slate-800/70 px-4 py-4">
           <div className="flex items-end justify-between gap-3">
             <Label
               htmlFor="withdraw-amount"
-              className="text-[11px] font-medium tracking-[0.12em] text-slate-500 uppercase"
+              className="text-sm font-semibold text-slate-200"
             >
-              Amount
+              Step 1 · How much to withdraw?
             </Label>
             {available > 0 ? (
               <button
                 type="button"
                 onClick={() => setQuickAmount(1)}
-                className="text-[11px] font-semibold text-lime-300 hover:text-lime-200"
+                className="min-h-10 px-2 text-sm font-semibold text-lime-300 hover:text-lime-200"
               >
-                Max
+                Use max
               </button>
             ) : null}
           </div>
 
-          <div className="relative mt-1.5">
-            <span className="pointer-events-none absolute top-1/2 left-0 -translate-y-1/2 text-base font-medium text-slate-500">
+          <div className="relative mt-2">
+            <span className="pointer-events-none absolute top-1/2 left-0 -translate-y-1/2 text-lg font-medium text-slate-400">
               ₱
             </span>
             <Input
@@ -398,25 +420,25 @@ export function WithdrawalForm() {
               aria-invalid={exceeds || undefined}
               onChange={(event) => setAmount(event.target.value)}
               className={cn(
-                "h-11 border-0 bg-transparent px-0 pl-5 text-xl font-semibold tabular-nums text-slate-50 shadow-none placeholder:text-slate-600 focus-visible:ring-0",
+                "h-14 border-0 bg-transparent px-0 pl-6 text-2xl font-semibold tabular-nums text-slate-50 shadow-none placeholder:text-slate-600 focus-visible:ring-0",
                 exceeds && "text-rose-300",
               )}
             />
           </div>
 
           {exceeds ? (
-            <p className="mt-1 text-xs text-rose-300" role="alert">
-              Max {pesoFormatter.format(available)}
+            <p className="mt-1.5 text-sm text-rose-300" role="alert">
+              Maximum is {pesoFormatter.format(available)}
             </p>
           ) : (
-            <div className="mt-2.5 flex gap-1.5">
+            <div className="mt-3 flex gap-2">
               {QUICK_AMOUNTS.map((chip) => (
                 <button
                   key={chip.label}
                   type="button"
                   disabled={available <= 0}
                   onClick={() => setQuickAmount(chip.fraction)}
-                  className="flex-1 rounded-lg bg-slate-950/40 px-2 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-950/70 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="min-h-11 flex-1 rounded-xl bg-slate-950/40 px-2 py-2 text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-950/70 hover:text-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {chip.label}
                 </button>
@@ -425,39 +447,41 @@ export function WithdrawalForm() {
           )}
         </section>
 
-        <section className="space-y-2.5 overflow-hidden rounded-2xl bg-slate-800/70 px-3.5 py-3">
+        <section className="space-y-3 overflow-hidden rounded-2xl bg-slate-800/70 px-4 py-4">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[11px] font-medium tracking-[0.12em] text-slate-500 uppercase">
-              Wallet
+            <p className="text-sm font-semibold text-slate-200">
+              Step 2 · Where should we send it?
             </p>
             <Link
               href="/user/e-wallets"
-              className="text-[11px] font-semibold text-lime-300 hover:text-lime-200"
+              className="min-h-10 inline-flex items-center text-sm font-semibold text-lime-300 hover:text-lime-200"
             >
               Manage
             </Link>
           </div>
 
           {methodsLoading ? (
-            <p className="rounded-xl bg-slate-950/40 px-3 py-5 text-center text-sm text-slate-500">
-              Loading wallets…
+            <p className="rounded-xl bg-slate-950/40 px-3 py-5 text-center text-base text-slate-400">
+              Loading e-wallets…
             </p>
           ) : ewallets.length === 0 ? (
             <div className="flex flex-col items-center gap-2 rounded-xl bg-slate-950/40 px-3 py-5 text-center">
-              <WalletCards className="size-5 text-slate-500" aria-hidden />
-              <p className="text-sm font-medium text-slate-300">No e-wallet yet</p>
-              <p className="text-xs text-slate-500">
+              <WalletCards className="size-6 text-slate-400" aria-hidden />
+              <p className="text-base font-semibold text-slate-200">
+                No e-wallet yet
+              </p>
+              <p className="text-sm text-slate-400">
                 Add one in My e-wallets first.
               </p>
               <Link
                 href="/user/e-wallets"
-                className="mt-1 text-xs font-semibold text-lime-300 hover:text-lime-200"
+                className="mt-1 min-h-11 inline-flex items-center text-sm font-semibold text-lime-300 hover:text-lime-200"
               >
                 Go to My e-wallets
               </Link>
             </div>
           ) : (
-            <ul className="space-y-1.5">
+            <ul className="space-y-2">
               {ewallets.map((option) => {
                 const selectedOption = ewalletId === option.id
                 return (
@@ -466,7 +490,7 @@ export function WithdrawalForm() {
                       type="button"
                       onClick={() => setEwalletId(option.id)}
                       className={cn(
-                        "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left transition-colors",
+                        "flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors",
                         selectedOption
                           ? "bg-lime-400 text-slate-950"
                           : "bg-slate-950/40 text-slate-200 hover:bg-slate-950/70",
@@ -476,13 +500,13 @@ export function WithdrawalForm() {
                         <PaymentModeIcon kind={option.kind} size="md" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold">
+                        <span className="block truncate text-base font-semibold">
                           {option.name}
                         </span>
                         <span
                           className={cn(
-                            "mt-0.5 block truncate font-mono text-[11px] tabular-nums",
-                            selectedOption ? "text-slate-800" : "text-slate-500",
+                            "mt-0.5 block truncate font-mono text-sm tabular-nums",
+                            selectedOption ? "text-slate-800" : "text-slate-400",
                           )}
                         >
                           {formatAccountNumber(option.accountNumber)}
@@ -490,7 +514,7 @@ export function WithdrawalForm() {
                       </span>
                       {selectedOption ? (
                         <Check
-                          className="size-4 shrink-0"
+                          className="size-5 shrink-0"
                           strokeWidth={2.5}
                           aria-hidden
                         />
@@ -506,13 +530,13 @@ export function WithdrawalForm() {
         <Button
           type="submit"
           disabled={!canSubmit}
-          className="h-11 w-full bg-lime-400 font-medium text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
+          className="h-14 w-full bg-lime-400 text-base font-semibold text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
         >
           {busy
             ? "Submitting…"
             : selected && validAmount && !exceeds
-              ? `Request ${pesoFormatter.format(parsed)}`
-              : "Request withdrawal"}
+              ? `Step 3 · Request ${pesoFormatter.format(parsed)}`
+              : "Step 3 · Request withdrawal"}
         </Button>
       </fieldset>
     </form>

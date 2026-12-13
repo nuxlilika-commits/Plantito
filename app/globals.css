@@ -363,6 +363,27 @@
   outline-offset: 2px;
 }
 
+/* Comfort defaults for middle-aged / elderly member UI (A4 + D1) */
+[data-user-comfort] {
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+[data-user-comfort] .user-page-lead {
+  font-size: 1rem;
+  line-height: 1.45;
+  color: rgb(203 213 225); /* slate-300 — stronger than slate-500 */
+}
+
+[data-user-comfort] .user-page-title {
+  font-size: 1.375rem;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
 /* Steel Mist — cool blue-gray */
 [data-theme="steel-mist"] {
   --brand-slate-950: #dce2e7;
@@ -473,6 +494,345 @@
       var(--grid-glow-b),
       transparent 60%
     );
+}
+
+@keyframes tool-glow {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 6px rgba(163, 230, 53, 0.45));
+  }
+  50% {
+    transform: scale(1.06);
+    filter: drop-shadow(0 0 18px rgba(163, 230, 53, 1))
+      drop-shadow(0 0 32px rgba(190, 242, 100, 0.75));
+  }
+}
+
+.tool-glow {
+  animation: tool-glow 1.6s ease-in-out infinite;
+  will-change: transform, filter;
+}
+
+@keyframes insect-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.insect-spin,
+.insect-spin-slow,
+.insect-spin-fast,
+.insect-spin-sm,
+.insect-spin-xs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.insect-spin,
+.insect-spin-slow,
+.insect-spin-fast {
+  width: 3.25rem;
+  height: 3.25rem;
+}
+
+.insect-spin-sm {
+  width: 2.25rem;
+  height: 2.25rem;
+  animation: insect-spin 3.4s linear infinite reverse;
+}
+
+.insect-spin-xs {
+  width: 1.6rem;
+  height: 1.6rem;
+  animation: insect-spin 2.4s linear infinite;
+}
+
+.insect-spin {
+  animation: insect-spin 2.8s linear infinite;
+}
+
+.insect-spin-slow {
+  animation: insect-spin 4s linear infinite reverse;
+}
+
+.insect-spin-fast {
+  animation: insect-spin 2s linear infinite;
+}
+
+.insect-spin img,
+.insect-spin-slow img,
+.insect-spin-fast img,
+.insect-spin-sm img,
+.insect-spin-xs img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+@keyframes care-tool-clear {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  35% {
+    transform: scale(1.08) rotate(10deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.75) translateY(10px);
+    opacity: 0;
+  }
+}
+
+.care-tool-clear {
+  animation: care-tool-clear 0.95s ease-in forwards;
+  pointer-events: none;
+}
+
+.plant-needs-water {
+  filter: grayscale(0.9) saturate(0.25) brightness(0.82);
+  animation: none !important;
+  transform: none !important;
+}
+
+@keyframes plant-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.7) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.35) rotate(20deg);
+  }
+}
+
+.plant-twinkles {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+}
+
+.plant-twinkles span {
+  position: absolute;
+  width: 0.7rem;
+  height: 0.7rem;
+  background: #fffbeb;
+  border-radius: 9999px;
+  box-shadow:
+    0 0 8px 3px rgba(254, 249, 195, 1),
+    0 0 16px 6px rgba(163, 230, 53, 0.85),
+    0 0 0 1px rgba(255, 255, 255, 0.9);
+  animation: plant-twinkle 1.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.plant-twinkles span::before,
+.plant-twinkles span::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: #fffbeb;
+  border-radius: 9999px;
+  box-shadow: 0 0 6px 1px rgba(254, 249, 195, 0.95);
+}
+
+.plant-twinkles span::before {
+  width: 2px;
+  height: 1.35rem;
+  transform: translate(-50%, -50%);
+}
+
+.plant-twinkles span::after {
+  width: 1.35rem;
+  height: 2px;
+  transform: translate(-50%, -50%);
+}
+
+.plant-twinkles span:nth-child(1) {
+  top: 8%;
+  left: 16%;
+  animation-delay: 0s;
+}
+.plant-twinkles span:nth-child(2) {
+  top: 12%;
+  right: 14%;
+  animation-delay: 0.2s;
+}
+.plant-twinkles span:nth-child(3) {
+  top: 28%;
+  left: 6%;
+  animation-delay: 0.4s;
+}
+.plant-twinkles span:nth-child(4) {
+  top: 26%;
+  right: 6%;
+  animation-delay: 0.6s;
+}
+.plant-twinkles span:nth-child(5) {
+  top: 44%;
+  left: 10%;
+  animation-delay: 0.15s;
+}
+.plant-twinkles span:nth-child(6) {
+  top: 42%;
+  right: 10%;
+  animation-delay: 0.75s;
+}
+.plant-twinkles span:nth-child(7) {
+  top: 6%;
+  left: 46%;
+  animation-delay: 0.9s;
+}
+.plant-twinkles span:nth-child(8) {
+  top: 56%;
+  left: 48%;
+  animation-delay: 0.5s;
+}
+
+@keyframes care-plant-recover {
+  from {
+    filter: grayscale(0.9) saturate(0.25) brightness(0.82);
+  }
+  to {
+    filter: none;
+  }
+}
+
+.care-plant-recover {
+  animation: care-plant-recover 0.95s ease-out forwards;
+}
+
+@keyframes care-mist-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.8);
+  }
+  18% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(56px) scale(1);
+  }
+}
+
+.care-clear-mist {
+  pointer-events: none;
+}
+
+.care-clear-mist span {
+  position: absolute;
+  top: 8%;
+  width: 0.35rem;
+  height: 0.7rem;
+  border-radius: 9999px;
+  background: rgba(125, 211, 252, 0.85);
+  animation: care-mist-drop 0.9s ease-out forwards;
+}
+
+@keyframes care-trim-dissolve {
+  to {
+    opacity: 0;
+    transform: translateY(-12px) scale(1.06);
+    filter: blur(3px);
+  }
+}
+
+.care-trim-dissolve {
+  animation: care-trim-dissolve 0.95s ease-out forwards;
+}
+
+@keyframes care-insect-flee-nw {
+  to {
+    opacity: 0;
+    transform: translate(-48px, -56px) rotate(-160deg) scale(0.35);
+  }
+}
+
+@keyframes care-insect-flee-ne {
+  to {
+    opacity: 0;
+    transform: translate(52px, -48px) rotate(170deg) scale(0.35);
+  }
+}
+
+@keyframes care-insect-flee-sw {
+  to {
+    opacity: 0;
+    transform: translate(-40px, 44px) rotate(140deg) scale(0.3);
+  }
+}
+
+@keyframes care-insect-flee-se {
+  to {
+    opacity: 0;
+    transform: translate(46px, 40px) rotate(-150deg) scale(0.3);
+  }
+}
+
+@keyframes care-insect-flee-up {
+  to {
+    opacity: 0;
+    transform: translate(8px, -64px) rotate(200deg) scale(0.25);
+  }
+}
+
+.insect-flee-nw,
+.insect-flee-ne,
+.insect-flee-sw,
+.insect-flee-se,
+.insect-flee-up {
+  display: flex;
+  width: 3.25rem;
+  height: 3.25rem;
+  align-items: center;
+  justify-content: center;
+  animation-duration: 0.95s;
+  animation-timing-function: ease-in;
+  animation-fill-mode: forwards;
+}
+
+.insect-flee-nw {
+  animation-name: care-insect-flee-nw;
+}
+.insect-flee-ne {
+  animation-name: care-insect-flee-ne;
+}
+.insect-flee-sw {
+  animation-name: care-insect-flee-sw;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+.insect-flee-se {
+  animation-name: care-insect-flee-se;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+.insect-flee-up {
+  animation-name: care-insect-flee-up;
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+.insect-flee-nw img,
+.insect-flee-ne img,
+.insect-flee-sw img,
+.insect-flee-se img,
+.insect-flee-up img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 @keyframes alert-progress {

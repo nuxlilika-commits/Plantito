@@ -1,10 +1,9 @@
 "use client"
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { isSameDay, parseISO } from "date-fns"
-import { CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X } from "lucide-react"
+import { CalendarDays, Filter, Search, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
@@ -29,18 +28,7 @@ import { useWalletTransactions } from "@/hooks/use-wallet-transactions"
 import type { WalletActivity, WalletActivityKind } from "@/lib/mock/wallet"
 import { cn } from "cn"
 
-const PAGE_SIZE = 8
-
-function parsePageParam(value: string | null) {
-  const parsed = Number.parseInt(value ?? "1", 10)
-  if (!Number.isFinite(parsed) || parsed < 1) return 1
-  return parsed
-}
-
-function TransactionContent() {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+export default function TransactionPage() {
   const { transactions: walletTransactions, error } = useWalletTransactions()
   const transactions = walletTransactions
   const [query, setQuery] = useState("")
@@ -68,108 +56,61 @@ function TransactionContent() {
     })
   }, [transactions, query, selectedDate, kindFilter])
 
-  const totalPages = useMemo(() => {
-    if (filtered.length === 0) return 1
-    return Math.ceil(filtered.length / PAGE_SIZE)
-  }, [filtered])
-
-  const page = Math.min(parsePageParam(searchParams.get("page")), totalPages)
-  const pageIndex = page - 1
-
-  const setPage = useCallback(
-    (nextPage: number) => {
-      const clamped = Math.min(totalPages, Math.max(1, nextPage))
-      const params = new URLSearchParams(searchParams.toString())
-      if (clamped <= 1) params.delete("page")
-      else params.set("page", String(clamped))
-      const queryString = params.toString()
-      router.replace(queryString ? `${pathname}?${queryString}` : pathname, {
-        scroll: false,
-      })
-    },
-    [pathname, router, searchParams, totalPages],
-  )
-
-  useEffect(() => {
-    if (transactions === null) return
-    const requested = parsePageParam(searchParams.get("page"))
-    if (requested > totalPages) setPage(totalPages)
-  }, [searchParams, setPage, totalPages, transactions])
-
-  const pageItems = useMemo(() => {
-    if (filtered.length === 0) return []
-    const start = pageIndex * PAGE_SIZE
-    return filtered.slice(start, start + PAGE_SIZE)
-  }, [filtered, pageIndex])
-
-  function onQueryChange(value: string) {
-    setQuery(value)
-    setPage(1)
-  }
-
-  function onDateSelect(date: Date | undefined) {
-    setSelectedDate(date)
-    setDateOpen(false)
-    setPage(1)
-  }
-
-  function onKindFilterChange(value: string) {
-    setKindFilter(value as WalletActivityKind | "all")
-    setPage(1)
-  }
-
-  function clearDate() {
-    setSelectedDate(undefined)
-    setPage(1)
-  }
-
   return (
     <UserPageFrame
+      bodyClassName="overflow-hidden"
       header={
         <UserPageHeader
           hideAvatar
           flush
-          showBottomRule
+          transparent={false}
+          showBottomRule={false}
+          className="!py-0"
+          brand={
+            <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
+              History
+            </h1>
+          }
         />
       }
     >
       {error ? (
-        <p className="text-sm text-rose-300" role="alert">
-          Could not load transactions: {error}
+        <p className="text-base text-rose-300" role="alert">
+          Could not load history: {error}
         </p>
       ) : transactions === null ? (
-        <p className="text-sm text-slate-500">Loading transactions…</p>
+        <p className="text-base text-slate-400">Loading history…</p>
       ) : transactions.length === 0 ? (
-        <div className="rounded-2xl bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
-          <p className="text-sm font-medium text-slate-200">
-            No transactions yet
+        <div className="bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
+          <p className="text-base font-medium text-slate-200">
+            No history yet
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Deposits, plans, harvests, and withdrawals will show up here.
+          <p className="mt-1.5 text-sm text-slate-400">
+            Deposits, plans, harvests, and cash-outs will show up here.
           </p>
           <Link
             href="/user/package"
-            className="mt-4 inline-flex h-9 items-center rounded-lg bg-lime-400 px-3 text-sm font-medium text-slate-950 transition-colors hover:bg-lime-300"
+            className="mt-4 inline-flex min-h-11 items-center bg-lime-400 px-4 text-base font-semibold text-slate-950 transition-colors hover:bg-lime-300"
           >
-            Browse packages
+            Browse seeds
           </Link>
         </div>
       ) : (
-        <div className="space-y-4">
-          <div className="relative">
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
+          <div className="relative shrink-0">
             <Search
               aria-hidden
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500"
+              className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-slate-400"
             />
             <Input
               value={query}
-              onChange={(event) => onQueryChange(event.target.value)}
-              placeholder="Search transactions"
-              aria-label="Search transactions"
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search history"
+              aria-label="Search history"
               className={cn(
-                "h-11 rounded-xl border-slate-700 bg-slate-900/60 py-2.5 pl-9 text-slate-100 placeholder:text-slate-500",
+                "h-12 rounded-none border-slate-700 bg-slate-900/60 py-2.5 pl-11 text-base text-slate-100 placeholder:text-slate-500",
                 "focus-visible:border-slate-600 focus-visible:ring-0",
-                selectedDate ? "pr-24" : kindFilter !== "all" ? "pr-20" : "pr-11",
+                selectedDate ? "pr-28" : kindFilter !== "all" ? "pr-24" : "pr-14",
               )}
             />
             <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5">
@@ -178,11 +119,11 @@ function TransactionContent() {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  onClick={clearDate}
+                  onClick={() => setSelectedDate(undefined)}
                   aria-label="Clear date filter"
-                  className="size-8 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                  className="size-11 text-slate-300 hover:bg-slate-800 hover:text-slate-50"
                 >
-                  <X className="size-3.5" aria-hidden />
+                  <X className="size-4" aria-hidden />
                 </Button>
               ) : null}
               <DropdownMenu>
@@ -191,14 +132,14 @@ function TransactionContent() {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    aria-label="Filter transactions"
+                    aria-label="Filter history"
                     aria-pressed={kindFilter !== "all"}
                     className={cn(
-                      "size-8 text-slate-400 hover:bg-slate-800 hover:text-slate-100",
+                      "size-11 text-slate-300 hover:bg-slate-800 hover:text-slate-50",
                       kindFilter !== "all" && "text-cyan-300 hover:text-cyan-200",
                     )}
                   >
-                    <Filter className="size-4" aria-hidden />
+                    <Filter className="size-5" aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -208,7 +149,9 @@ function TransactionContent() {
                 >
                   <DropdownMenuRadioGroup
                     value={kindFilter}
-                    onValueChange={onKindFilterChange}
+                    onValueChange={(value) =>
+                      setKindFilter(value as WalletActivityKind | "all")
+                    }
                   >
                     <DropdownMenuRadioItem value="all">All transactions</DropdownMenuRadioItem>
                     <DropdownMenuRadioItem value="deposit">Deposits</DropdownMenuRadioItem>
@@ -231,11 +174,11 @@ function TransactionContent() {
                     }
                     aria-pressed={Boolean(selectedDate)}
                     className={cn(
-                      "size-8 text-slate-400 hover:bg-slate-800 hover:text-slate-100",
+                      "size-11 text-slate-300 hover:bg-slate-800 hover:text-slate-50",
                       selectedDate && "text-cyan-300 hover:text-cyan-200",
                     )}
                   >
-                    <CalendarDays className="size-4" aria-hidden />
+                    <CalendarDays className="size-5" aria-hidden />
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent
@@ -246,7 +189,10 @@ function TransactionContent() {
                   <Calendar
                     mode="single"
                     selected={selectedDate}
-                    onSelect={onDateSelect}
+                    onSelect={(date) => {
+                      setSelectedDate(date)
+                      setDateOpen(false)
+                    }}
                     defaultMonth={selectedDate}
                     className="bg-transparent"
                   />
@@ -256,63 +202,25 @@ function TransactionContent() {
           </div>
 
           {filtered.length === 0 ? (
-            <div className="rounded-2xl bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
-              <p className="text-sm font-medium text-slate-200">
-                No matching transactions
+            <div className="bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
+              <p className="text-base font-medium text-slate-200">
+                No matching history
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1.5 text-sm text-slate-400">
                 Try another search or clear the date filter.
               </p>
             </div>
           ) : (
-            <>
-              <ul className="overflow-hidden rounded-2xl bg-slate-800/55">
-                {pageItems.map((item) => (
-                  <WalletTransactionRow
-                    key={item.id}
-                    item={item}
-                    embedded
-                    onSelect={setSelected}
-                  />
-                ))}
-              </ul>
-
-              {totalPages > 1 ? (
-                <div className="flex items-center justify-between gap-3 pt-1">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={page <= 1}
-                    onClick={() => setPage(page - 1)}
-                    className="h-9 border-slate-700 bg-slate-900/40 text-slate-100 hover:bg-slate-800 hover:text-slate-50 disabled:opacity-40"
-                  >
-                    <ChevronLeft className="size-4" aria-hidden />
-                    Prev
-                  </Button>
-
-                  <p className="font-mono text-xs tabular-nums text-slate-500">
-                    {page} / {totalPages}
-                    <span className="mx-1.5 text-slate-700" aria-hidden>
-                      ·
-                    </span>
-                    {filtered.length} total
-                  </p>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={page >= totalPages}
-                    onClick={() => setPage(page + 1)}
-                    className="h-9 border-slate-700 bg-slate-900/40 text-slate-100 hover:bg-slate-800 hover:text-slate-50 disabled:opacity-40"
-                  >
-                    Next
-                    <ChevronRight className="size-4" aria-hidden />
-                  </Button>
-                </div>
-              ) : null}
-            </>
+            <ul className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-slate-800/55">
+              {filtered.map((item) => (
+                <WalletTransactionRow
+                  key={item.id}
+                  item={item}
+                  embedded
+                  onSelect={setSelected}
+                />
+              ))}
+            </ul>
           )}
         </div>
       )}
@@ -325,19 +233,5 @@ function TransactionContent() {
         }}
       />
     </UserPageFrame>
-  )
-}
-
-export default function TransactionPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-full items-center justify-center text-sm text-slate-500">
-          Loading transactions…
-        </div>
-      }
-    >
-      <TransactionContent />
-    </Suspense>
   )
 }

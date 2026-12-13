@@ -55,5 +55,7 @@ export function warmMemberDataCaches() {
     walletResource.refresh(),
     plantResource.refresh(),
     plantMarketResource.refresh(),
+    gardenResource.refresh(),
+    gardenStatusResource.refresh(),
   ])
 }

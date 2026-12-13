@@ -38,12 +38,40 @@ export function HomePromoCarousel({
     }
   }, [api])
 
+  useEffect(() => {
+    if (!api || boards.length < 2) return
+
+    const AUTO_MS = 4_500
+    let timer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return
+      api.scrollNext()
+    }, AUTO_MS)
+
+    const pause = () => window.clearInterval(timer)
+    const resume = () => {
+      window.clearInterval(timer)
+      timer = window.setInterval(() => {
+        if (document.visibilityState === "hidden") return
+        api.scrollNext()
+      }, AUTO_MS)
+    }
+
+    api.on("pointerDown", pause)
+    api.on("pointerUp", resume)
+
+    return () => {
+      window.clearInterval(timer)
+      api.off("pointerDown", pause)
+      api.off("pointerUp", resume)
+    }
+  }, [api, boards.length])
+
   if (boards.length === 0) return null
 
   const currentIndex = index % boards.length
 
   return (
-    <section aria-label="Promotions" className={cn("space-y-3", className)}>
+    <section aria-label="Promotions" className={cn("shrink-0", className)}>
       <Carousel
         opts={{ align: "start", loop: boards.length > 1, duration: 20 }}
         setApi={setApi}
@@ -64,7 +92,7 @@ export function HomePromoCarousel({
                 <Link
                   href="/user/package"
                   aria-label={`${pkg.name}, ${promo}, +${pkg.earningsPercent}%`}
-                  className="group relative flex min-h-[13.5rem] overflow-hidden rounded-2xl bg-gradient-to-br from-[#334b2b] via-[#172115] to-[#0d140c] transition-[filter] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400"
+                  className="group relative flex min-h-[13.5rem] overflow-hidden bg-gradient-to-br from-[#334b2b] via-[#172115] to-[#0d140c] transition-[filter] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400"
                 >
                   <div
                     aria-hidden
@@ -108,26 +136,9 @@ export function HomePromoCarousel({
       </Carousel>
 
       {boards.length > 1 ? (
-        <div className="flex items-center justify-center gap-1.5 pt-2">
-          {boards.map((board, slideIndex) => (
-            <button
-              key={board.pkg?.id ?? slideIndex}
-              type="button"
-              aria-label={`Show promotion ${slideIndex + 1}`}
-              aria-pressed={slideIndex === currentIndex}
-              onClick={() => api?.scrollTo(slideIndex)}
-              className={cn(
-                "h-1.5 rounded-full transition-[width,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400",
-                slideIndex === currentIndex
-                  ? "w-5 bg-lime-300"
-                  : "w-1.5 bg-slate-500 hover:bg-slate-300",
-              )}
-            />
-          ))}
-          <span className="sr-only">
-            Promotion {currentIndex + 1} of {boards.length}
-          </span>
-        </div>
+        <span className="sr-only">
+          Promotion {currentIndex + 1} of {boards.length}
+        </span>
       ) : null}
     </section>
   )

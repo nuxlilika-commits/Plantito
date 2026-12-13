@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { toast, Toaster } from "sonner"
 
 import { HowItWorks } from "@/components/advertisment/how_it-works"
+import { CareNotificationSync } from "@/components/user/care-notification-sync"
 import { MemberPlantProvider } from "@/components/user/member-plant-context"
 import { UserBottomNav } from "@/components/user/user-bottom-nav"
 import { UserAccessLoading } from "@/components/user/loader/loading"
@@ -192,8 +193,10 @@ export function UserShell({ children }: { children: ReactNode }) {
               ? "relative flex h-svh w-full max-w-[430px] flex-col overflow-hidden bg-white text-[#1a1a1a] shadow-[0_0_0_1px_rgba(130,167,103,0.28)]"
               : "relative flex h-svh w-full max-w-[430px] flex-col overflow-hidden bg-slate-900 text-slate-100 shadow-[0_0_0_1px_rgba(130,167,103,0.28)]"
           }
+          {...(!isPublicUserRoute ? { "data-user-comfort": "" } : {})}
         >
           <MemberPlantProvider enabled={!isPublicUserRoute}>
+            <CareNotificationSync enabled={isMemberApp} />
             <div
               aria-hidden={!canRevealApp}
               className={
@@ -232,8 +235,8 @@ export function UserShell({ children }: { children: ReactNode }) {
                 toast:
                   "!w-full !max-w-none !min-h-0 !border !border-slate-700/70 !border-l-2 !bg-slate-950/95 !px-3 !py-2 !shadow-[0_8px_24px_rgba(79,111,65,0.16)] !rounded-xl",
                 title:
-                  "!text-[13px] !font-medium !leading-5 !text-slate-100",
-                description: "!mt-0.5 !text-xs !leading-4 !text-slate-400",
+                  "!text-[15px] !font-medium !leading-5 !text-slate-100",
+                description: "!mt-0.5 !text-sm !leading-5 !text-slate-300",
                 success: "!border-l-lime-400",
                 error: "!border-l-rose-400",
                 info: "!border-l-cyan-400",

@@ -81,9 +81,9 @@ export const defaultServiceCenterFaqs: ServiceCenterFaq[] = [
   },
   {
     id: "referral",
-    question: "Where's my referral link, and when does an invite count?",
+    question: "Where's my referral link, and when do I earn commission?",
     answer:
-      "Open Profile → Referral to copy your invite link. Your friend needs to sign up using your code and meet the deposit requirement shown under Referral rewards.",
+      "Open Profile → Referral to copy your invite link. When someone signs up with your code and buys their first plant, you earn 10% (direct). Deeper upline levels 2–10 earn 1% of that first purchase.",
     destination: "referral",
   },
   {

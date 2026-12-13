@@ -1,13 +1,7 @@
 "use client"
 
-import { useState } from "react"
 import Link from "next/link"
-import {
-  BanknoteArrowDown,
-  BanknoteArrowUp,
-  Eye,
-  EyeOff,
-} from "lucide-react"
+import { BanknoteArrowDown, BanknoteArrowUp } from "lucide-react"
 
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
@@ -53,13 +47,23 @@ const walletActions = [
 export default function WalletPage() {
   const { wallet, loading, error } = useWalletState()
   const { canPerformActions } = useMemberStatus()
-  const [creditsHidden, setCreditsHidden] = useState(false)
 
   if (loading) {
     return (
       <UserPageFrame
         header={
-          <UserPageHeader hideAvatar flush />
+          <UserPageHeader
+            hideAvatar
+            flush
+            transparent={false}
+            showBottomRule={false}
+            className="!py-0"
+            brand={
+              <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
+                My Money
+              </h1>
+            }
+          />
         }
       >
         <p className="text-sm text-slate-500">Loading wallet…</p>
@@ -71,7 +75,18 @@ export default function WalletPage() {
     return (
       <UserPageFrame
         header={
-          <UserPageHeader hideAvatar flush />
+          <UserPageHeader
+            hideAvatar
+            flush
+            transparent={false}
+            showBottomRule={false}
+            className="!py-0"
+            brand={
+              <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
+                My Money
+              </h1>
+            }
+          />
         }
       >
         <p className="text-sm text-rose-300" role="alert">
@@ -87,58 +102,44 @@ export default function WalletPage() {
 
   return (
     <UserPageFrame
-      header={<UserPageHeader hideAvatar flush />}
+      header={
+        <UserPageHeader
+          hideAvatar
+          flush
+          transparent={false}
+          showBottomRule={false}
+          className="!py-0"
+          brand={
+            <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
+              My Money
+            </h1>
+          }
+        />
+      }
     >
       <section
-        aria-label="Credits"
-        className="relative shrink-0 overflow-hidden rounded-[2rem] bg-gradient-to-br from-cyan-400 via-teal-400 to-lime-400 px-4 pt-10 pb-4 text-slate-950 shadow-[0_24px_48px_rgba(34,211,238,0.18)]"
+        aria-label="Wallet balance"
+        className="relative shrink-0 overflow-hidden bg-gradient-to-br from-cyan-400 via-teal-400 to-lime-400 px-4 pt-6 pb-4 text-slate-950 shadow-[0_24px_48px_rgba(34,211,238,0.18)]"
       >
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(255,255,255,0.35),transparent_55%)]"
         />
 
-        <div className="absolute top-3.5 left-3.5 z-10 flex items-center gap-2">
-          <p className="text-sm font-medium text-slate-950/70">Credits</p>
-          <button
-            type="button"
-            aria-label={creditsHidden ? "Show credits" : "Hide credits"}
-            aria-pressed={creditsHidden}
-            className="inline-flex size-8 items-center justify-center rounded-full text-slate-950/70 transition-colors hover:bg-black/10 hover:text-slate-950"
-            onClick={() => setCreditsHidden((value) => !value)}
-          >
-            {creditsHidden ? (
-              <EyeOff className="size-4" aria-hidden />
-            ) : (
-              <Eye className="size-4" aria-hidden />
-            )}
-          </button>
-        </div>
-
         <div className="relative z-10 flex min-h-[6.5rem] items-center justify-center">
           <p
-            aria-label={
-              creditsHidden
-                ? "Credits hidden"
-                : pesoWholeFormatter.format(wallet.deposit)
-            }
+            aria-label={pesoWholeFormatter.format(wallet.deposit)}
             className="flex min-w-0 items-baseline justify-center font-semibold tracking-tight tabular-nums"
           >
-            {creditsHidden ? (
-              <span className="text-6xl leading-none text-slate-950">
-                ••••••
-              </span>
-            ) : (
-              <span className="text-6xl leading-none text-slate-950">
-                {depositParts.whole}
-              </span>
-            )}
+            <span className="text-6xl leading-none text-slate-950">
+              {depositParts.whole}
+            </span>
           </p>
         </div>
 
         <div
           aria-label="Wallet actions"
-          className="relative z-10 mt-2 grid grid-cols-2 gap-2"
+          className="relative z-10 mt-2 grid grid-cols-2 gap-2.5"
         >
           {walletActions.map((action) => {
             const Icon = action.icon
@@ -150,19 +151,19 @@ export default function WalletPage() {
                 tabIndex={canPerformActions ? undefined : -1}
                 title={
                   canPerformActions
-                    ? undefined
+                    ? action.label
                     : "Unavailable while account actions are disabled"
                 }
                 onClick={(event) => {
                   if (!canPerformActions) event.preventDefault()
                 }}
-                className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${
+                className={`flex min-h-14 items-center justify-center gap-2 px-3 py-3 text-center text-base font-semibold transition-colors ${
                   canPerformActions
                     ? "bg-slate-950/15 text-slate-950 ring-1 ring-slate-950/15 hover:bg-slate-950/25 active:scale-[0.98]"
                     : "cursor-not-allowed bg-slate-950/10 text-slate-950/45 ring-1 ring-slate-950/10"
                 }`}
               >
-                <Icon className="size-4" strokeWidth={2.25} aria-hidden />
+                <Icon className="size-5" strokeWidth={2.25} aria-hidden />
                 {action.label}
               </Link>
             )
@@ -171,49 +172,49 @@ export default function WalletPage() {
       </section>
 
       <section
-        aria-label="Earnings"
-        className="flex items-center justify-between gap-3 rounded-2xl bg-slate-800/55 px-4 py-3.5 ring-1 ring-slate-700/55"
+        aria-label="Withdrawable"
+        className="flex items-center justify-between gap-3 bg-slate-800/55 px-4 py-4 ring-1 ring-slate-700/55"
       >
         <div className="min-w-0">
-          <p className="text-[11px] font-medium tracking-[0.14em] text-slate-500 uppercase">
-            Earnings
+          <p className="text-sm font-semibold text-slate-50">
+            Withdrawable
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Claimed from completed harvests
+          <p className="mt-1 text-sm text-slate-200">
+            Money you can cash out from harvests
           </p>
         </div>
         <p
           aria-label={pesoFormatter.format(wallet.earnings)}
-          className="shrink-0 text-lg font-semibold tabular-nums tracking-tight text-lime-300"
+          className="shrink-0 text-xl font-semibold tabular-nums tracking-tight text-lime-300"
         >
           {`₱${earningsParts.whole}.${earningsParts.fraction}`}
         </p>
       </section>
 
-      <section aria-label="Transactions" className="space-y-3">
+      <section aria-label="Recent money history" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-slate-100">
-            Transactions
+            Recent history
           </h2>
           <Link
             href="/user/transaction"
-            className="rounded-full bg-slate-950 px-3 py-1 text-xs font-medium text-slate-300 ring-1 ring-slate-800/80 transition-colors hover:bg-slate-900 hover:text-slate-100"
+            className="inline-flex min-h-10 items-center rounded-full bg-slate-950 px-3.5 py-1.5 text-sm font-medium text-slate-200 ring-1 ring-slate-800/80 transition-colors hover:bg-slate-900 hover:text-slate-50"
           >
-            see all
+            See all
           </Link>
         </div>
 
         {recent.length === 0 ? (
-          <div className="rounded-2xl bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
-            <p className="text-sm font-medium text-slate-200">
-              No transactions yet
+          <div className="bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
+            <p className="text-base font-medium text-slate-200">
+              No history yet
             </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Package purchases will show up here.
+            <p className="mt-1.5 text-sm text-slate-400">
+              Deposits, plans, and cash-outs will show up here.
             </p>
           </div>
         ) : (
-          <ul className="overflow-hidden rounded-2xl bg-slate-800/55">
+          <ul className="overflow-hidden bg-slate-800/55">
             {recent.map((item) => (
               <WalletTransactionRow
                 key={item.id}

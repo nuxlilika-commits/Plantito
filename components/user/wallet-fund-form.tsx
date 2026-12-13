@@ -15,6 +15,7 @@ import { toast } from "sonner"
 import { PaymentModeIcon } from "@/components/payment-mode-icon"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { UserFlowSteps } from "@/components/user/user-flow-steps"
 import {
   APP_DATA_UPDATED_EVENT,
   loadPaymentMethods,
@@ -148,6 +149,14 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
     !busy &&
     selected?.status === "active"
 
+  const flowStep = !validAmount
+    ? 1
+    : selected?.status !== "active"
+      ? 2
+      : receiptFile == null
+        ? 3
+        : 4
+
   const clearReceipt = useCallback(() => {
     setReceiptFile(null)
     if (fileInputRef.current) fileInputRef.current.value = ""
@@ -233,10 +242,27 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
+    <form onSubmit={onSubmit} className="space-y-5">
+      <header className="space-y-1">
+        <h1 className="user-page-title text-slate-50">Add money</h1>
+        <p className="user-page-lead">
+          Send payment, then upload your receipt so we can credit your wallet.
+        </p>
+      </header>
+
+      <UserFlowSteps
+        current={flowStep}
+        steps={[
+          { label: "Amount" },
+          { label: "Pay via" },
+          { label: "Receipt" },
+          { label: "Submit" },
+        ]}
+      />
+
       {gateMessage ? (
         <p
-          className="rounded-xl bg-amber-400/10 px-3 py-2.5 text-sm text-amber-100 ring-1 ring-amber-400/25"
+          className="rounded-xl bg-amber-400/10 px-3 py-3 text-base text-amber-100 ring-1 ring-amber-400/25"
           role="status"
         >
           {gateMessage}
@@ -246,19 +272,19 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
       <fieldset
         disabled={!canPerformActions || !gateAllowsSubmit}
         className={cn(
-          "min-w-0 space-y-4 border-0 p-0",
+          "min-w-0 space-y-5 border-0 p-0",
           !gateAllowsSubmit && "opacity-50",
         )}
       >
-        <div className="overflow-hidden rounded-2xl bg-slate-800/70 px-3.5 py-3">
+        <div className="overflow-hidden rounded-2xl bg-slate-800/70 px-4 py-4">
           <label
             htmlFor="fund-amount"
-            className="text-[11px] font-medium tracking-[0.12em] text-slate-500 uppercase"
+            className="text-sm font-semibold text-slate-200"
           >
-            Amount
+            Step 1 · How much to add?
           </label>
-          <div className="relative mt-1.5">
-            <span className="pointer-events-none absolute top-1/2 left-0 -translate-y-1/2 text-base font-medium text-slate-500">
+          <div className="relative mt-2">
+            <span className="pointer-events-none absolute top-1/2 left-0 -translate-y-1/2 text-lg font-medium text-slate-400">
               ₱
             </span>
             <Input
@@ -273,24 +299,24 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
                 setAmount(event.target.value)
                 clearReceipt()
               }}
-              className="h-11 border-0 bg-transparent px-0 pl-5 text-xl font-semibold tabular-nums text-slate-50 shadow-none placeholder:text-slate-600 focus-visible:ring-0"
+              className="h-14 border-0 bg-transparent px-0 pl-6 text-2xl font-semibold tabular-nums text-slate-50 shadow-none placeholder:text-slate-600 focus-visible:ring-0"
             />
           </div>
-          <p className="mt-1.5 text-xs text-slate-500">
-            Balance{" "}
-            <span className="tabular-nums text-slate-300">
+          <p className="mt-2 text-sm text-slate-400">
+            Wallet balance{" "}
+            <span className="tabular-nums text-slate-200">
               {pesoFormatter.format(available)}
             </span>
-            <span className="mx-1.5 text-slate-700" aria-hidden>
+            <span className="mx-1.5 text-slate-600" aria-hidden>
               ·
             </span>
-            Min {pesoFormatter.format(MINIMUM_DEPOSIT_AMOUNT)}
+            Minimum {pesoFormatter.format(MINIMUM_DEPOSIT_AMOUNT)}
           </p>
           {amount.trim() !== "" &&
           Number.isFinite(parsed) &&
           parsed < MINIMUM_DEPOSIT_AMOUNT ? (
             <p
-              className="mt-1 text-xs text-amber-300"
+              className="mt-1.5 text-sm text-amber-300"
               role="status"
               aria-live="polite"
             >
@@ -299,9 +325,9 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
           ) : null}
         </div>
 
-        <div className="space-y-2.5">
-          <p className="text-[11px] font-medium tracking-[0.12em] text-slate-500 uppercase">
-            Payment method
+        <div className="space-y-3">
+          <p className="text-sm font-semibold text-slate-200">
+            Step 2 · Choose how to pay
           </p>
           {methods.length === 0 ? (
             <p className="rounded-2xl bg-slate-800/50 px-3 py-5 text-center text-sm text-slate-500">
@@ -329,7 +355,7 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
                       clearReceipt()
                     }}
                     className={cn(
-                      "flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition-colors",
+                      "flex min-h-14 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition-colors",
                       !active &&
                         "cursor-not-allowed bg-slate-800/40 text-slate-600 opacity-55",
                       active &&
@@ -337,12 +363,12 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
                         "bg-lime-400 text-slate-950",
                       active &&
                         !selectedOption &&
-                        "bg-slate-800/70 text-slate-300 hover:bg-slate-800",
+                        "bg-slate-800/70 text-slate-200 hover:bg-slate-800",
                     )}
                   >
                     <span
                       className={cn(
-                        "flex size-11 shrink-0 items-center justify-center rounded-xl bg-white",
+                        "flex size-12 shrink-0 items-center justify-center rounded-xl bg-white",
                         !active && "bg-slate-200/80",
                       )}
                     >
@@ -391,9 +417,9 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
             <div className="space-y-2">
               <label
                 htmlFor="deposit-receipt"
-                className="text-[11px] font-medium tracking-[0.12em] text-slate-500 uppercase"
+                className="text-sm font-semibold text-slate-200"
               >
-                Receipt
+                Step 3 · Upload your payment receipt
               </label>
               <input
                 ref={fileInputRef}
@@ -430,16 +456,16 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
                   disabled={!validAmount || busy}
                   onClick={() => fileInputRef.current?.click()}
                   className={cn(
-                    "flex w-full items-center justify-center gap-2.5 rounded-2xl border border-dashed border-slate-700 bg-slate-800/40 px-4 py-5 text-center transition-colors",
+                    "flex min-h-16 w-full items-center justify-center gap-2.5 rounded-2xl border border-dashed border-slate-700 bg-slate-800/40 px-4 py-5 text-center transition-colors",
                     validAmount
                       ? "hover:border-slate-500 hover:bg-slate-800/70"
                       : "cursor-not-allowed opacity-60",
                   )}
                 >
-                  <ImagePlus className="size-5 text-slate-400" aria-hidden />
-                  <span className="text-sm font-medium text-slate-200">
+                  <ImagePlus className="size-6 text-slate-400" aria-hidden />
+                  <span className="text-base font-semibold text-slate-100">
                     {validAmount
-                      ? "Upload receipt"
+                      ? "Upload receipt photo"
                       : `Enter ₱${MINIMUM_DEPOSIT_AMOUNT}+ first`}
                   </span>
                 </button>
@@ -451,9 +477,9 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
         <Button
           type="submit"
           disabled={!canSubmit}
-          className="h-11 w-full bg-lime-400 font-medium text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
+          className="h-14 w-full bg-lime-400 text-base font-semibold text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
         >
-          {busy ? "Submitting…" : "Submit for review"}
+          {busy ? "Submitting…" : "Step 4 · Submit for review"}
         </Button>
       </fieldset>
     </form>

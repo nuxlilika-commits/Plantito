@@ -9,6 +9,7 @@ import {
   claimDailyCheckIn,
   loadDailyCheckInStatus,
 } from "@/lib/supabase/data"
+import { cn } from "cn"
 
 const checkInSlots = Array.from({ length: 5 }, (_, index) => index)
 
@@ -30,7 +31,17 @@ const compactPesoFormatter = new Intl.NumberFormat("en-PH", {
   maximumFractionDigits: 0,
 })
 
-export function DailyCheckInCard() {
+type DailyCheckInCardProps = {
+  variant?: "full" | "simple"
+  className?: string
+  onClaimed?: () => void
+}
+
+export function DailyCheckInCard({
+  variant = "full",
+  className,
+  onClaimed,
+}: DailyCheckInCardProps) {
   const {
     data: status,
     error,
@@ -38,22 +49,7 @@ export function DailyCheckInCard() {
   } = useMemberQuery(loadDailyCheckInStatus)
   const [claiming, setClaiming] = useState(false)
   const streakDay = status?.streakDay ?? 1
-  const firstVisibleDay = Math.max(1, streakDay - (checkInSlots.length - 1))
-  const recentDays = checkInSlots.map((slot) => firstVisibleDay + slot)
-  const completedDays = status
-    ? Math.min(
-        status.claimedToday
-          ? streakDay - firstVisibleDay + 1
-          : streakDay - firstVisibleDay,
-        checkInSlots.length,
-      )
-    : 0
-  const progressPercent = status
-    ? Math.max(
-        0,
-        ((completedDays - 1) / (checkInSlots.length - 1)) * 100,
-      )
-    : 0
+  const todayReward = getDailyRewardForDay(streakDay)
 
   async function onClaim() {
     if (!status || status.claimedToday || claiming) return
@@ -63,6 +59,7 @@ export function DailyCheckInCard() {
       const amount = await claimDailyCheckIn()
       toast.success(`${pesoFormatter.format(amount)} added to your deposit balance`)
       await refresh()
+      onClaimed?.()
     } catch (claimError) {
       toast.error(
         claimError instanceof Error
@@ -74,10 +71,86 @@ export function DailyCheckInCard() {
     }
   }
 
+  if (variant === "simple") {
+    return (
+      <article
+        aria-label="Daily check-in reward"
+        className={cn(
+          "flex min-h-14 min-w-0 shrink-0 items-center gap-3 bg-slate-800/80 px-3.5 py-3",
+          className,
+        )}
+      >
+        <div className="min-w-0 flex-1">
+          <p className="text-base font-semibold text-slate-100">
+            Daily check-in
+          </p>
+          <p className="mt-0.5 truncate text-sm text-slate-400">
+            {error
+              ? "Could not load check-in."
+              : !status
+                ? "Checking your streak…"
+                : status.claimedToday
+                  ? `${streakDay}-day streak · claimed today`
+                  : `Day ${streakDay} · ${compactPesoFormatter.format(todayReward)} ready`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={
+            error
+              ? () => void refresh()
+              : status?.claimedToday
+                ? undefined
+                : onClaim
+          }
+          disabled={error ? false : !status || status.claimedToday || claiming}
+          className={cn(
+            "inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-4 text-sm font-semibold transition-colors",
+            status?.claimedToday
+              ? "bg-slate-950 text-slate-300 ring-1 ring-slate-700/70"
+              : "bg-lime-400 text-slate-950 hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-60",
+          )}
+        >
+          {claiming ? (
+            "Claiming…"
+          ) : status?.claimedToday ? (
+            <>
+              <Check className="size-4" aria-hidden />
+              Done
+            </>
+          ) : error ? (
+            "Try again"
+          ) : status ? (
+            "Claim"
+          ) : (
+            "…"
+          )}
+        </button>
+      </article>
+    )
+  }
+
+  const firstVisibleDay = Math.max(1, streakDay - (checkInSlots.length - 1))
+  const recentDays = checkInSlots.map((slot) => firstVisibleDay + slot)
+  const completedDays = status
+    ? Math.min(
+        status.claimedToday
+          ? streakDay - firstVisibleDay + 1
+          : streakDay - firstVisibleDay,
+        checkInSlots.length,
+      )
+    : 0
+  const progressPercent = status
+    ? Math.max(0, ((completedDays - 1) / (checkInSlots.length - 1)) * 100)
+    : 0
+
   return (
     <article
       aria-label="Daily check-in reward"
-      className="shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-[#151715] via-[#282a28] to-[#181a18] p-4 text-white shadow-xl shadow-black/40"
+      className={cn(
+        "shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-[#151715] via-[#282a28] to-[#181a18] p-4 text-white shadow-xl shadow-black/40",
+        className,
+      )}
     >
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
@@ -191,9 +264,7 @@ export function DailyCheckInCard() {
               ? undefined
               : onClaim
         }
-        disabled={
-          error ? false : !status || status.claimedToday || claiming
-        }
+        disabled={error ? false : !status || status.claimedToday || claiming}
         className="mx-auto mt-6 flex w-full max-w-[190px] items-center justify-center gap-2 rounded-md bg-primary px-4 py-3 text-xs font-bold tracking-wide text-primary-foreground uppercase transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {claiming ? (

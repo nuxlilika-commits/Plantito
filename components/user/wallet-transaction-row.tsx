@@ -25,6 +25,17 @@ function formatSignedPeso(value: number) {
   return signedPesoFormatter.format(value)
 }
 
+function friendlyActivityLabel(item: WalletActivity) {
+  if (item.label === "Healthy plant earnings") {
+    const pesos = Math.abs(item.amount)
+    const whole = Number.isInteger(pesos) ? pesos : Number(pesos.toFixed(2))
+    return whole === 1
+      ? "You earned 1 peso from your plant"
+      : `You earned ${whole} pesos from your plant`
+  }
+  return item.label
+}
+
 function amountClass(item: WalletActivity) {
   if (item.status === "rejected") return "text-slate-500 line-through"
   if (item.amount > 0) return "text-lime-300"
@@ -86,25 +97,25 @@ export function WalletTransactionRow({
       </span>
 
       <div className="min-w-0 flex-1 space-y-0.5 text-left">
-        <p className="truncate text-sm font-semibold text-slate-100">
-          {displayLabel ?? item.label}
+        <p className="truncate text-base font-semibold text-slate-100">
+          {displayLabel ?? friendlyActivityLabel(item)}
         </p>
-        <p className="truncate text-xs text-slate-500">
+        <p className="truncate text-sm text-slate-400">
           {format(parseISO(item.at), "d MMMM yyyy")}
           {item.status === "pending" ? (
             <>
-              <span className="mx-1.5 text-slate-700" aria-hidden>
+              <span className="mx-1.5 text-slate-600" aria-hidden>
                 ·
               </span>
-              <span className="text-amber-300/90">Pending</span>
+              <span className="text-amber-300">Pending</span>
             </>
           ) : null}
           {item.status === "rejected" ? (
             <>
-              <span className="mx-1.5 text-slate-700" aria-hidden>
+              <span className="mx-1.5 text-slate-600" aria-hidden>
                 ·
               </span>
-              <span className="text-rose-300/80">Rejected</span>
+              <span className="text-rose-300">Rejected</span>
             </>
           ) : null}
         </p>
@@ -112,7 +123,7 @@ export function WalletTransactionRow({
 
       <p
         className={cn(
-          "shrink-0 text-sm font-semibold tabular-nums",
+          "shrink-0 text-base font-semibold tabular-nums",
           amountClass(item),
         )}
       >
@@ -134,7 +145,7 @@ export function WalletTransactionRow({
           type="button"
           onClick={() => onSelect(item)}
           className={cn(
-            "flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors",
+            "flex min-h-14 w-full items-center gap-3 px-3.5 py-3.5 text-left transition-colors",
             "hover:bg-slate-800/70 active:bg-slate-800/90",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-lime-400/40",
           )}
@@ -142,7 +153,9 @@ export function WalletTransactionRow({
           {content}
         </button>
       ) : (
-        <div className="flex items-center gap-3 px-3.5 py-3">{content}</div>
+        <div className="flex min-h-14 items-center gap-3 px-3.5 py-3.5">
+          {content}
+        </div>
       )}
     </li>
   )

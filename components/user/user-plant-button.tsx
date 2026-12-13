@@ -55,10 +55,10 @@ export function UserPlantButton({
   const hasClaim = resolvedClaimable > 0
   const claimLabel = resolvedClaimable > 99 ? "99+" : String(resolvedClaimable)
   const ariaLabel = hasClaim
-    ? `Open your plant, ${resolvedClaimable} harvest${resolvedClaimable === 1 ? "" : "s"} ready to claim`
+    ? `My Plant, ${resolvedClaimable} harvest${resolvedClaimable === 1 ? "" : "s"} ready to claim`
     : countdown
-      ? `Open your plant, ${countdown} remaining`
-      : "Open your plant"
+      ? `My Plant, ${countdown} remaining`
+      : "My Plant"
 
   return (
     <Link

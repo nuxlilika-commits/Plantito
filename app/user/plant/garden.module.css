@@ -1,12 +1,22 @@
 .garden {
   position: relative;
   isolation: isolate;
-  height: calc(100svh - 9.0625rem - env(safe-area-inset-bottom));
-  min-height: 31.25rem;
+  height: calc(100svh - 16rem - env(safe-area-inset-bottom));
+  min-height: 28rem;
+  max-height: 36rem;
   overflow: hidden;
-  border-radius: 1.25rem;
-  background: #405522 url("/garden/scene.webp") center / 100% 100% no-repeat;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
+  border-radius: 1rem;
+  background-color: #405522;
+  background-image: url("/garden/scene.webp");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: cover;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 16%);
+  border: 1px solid rgb(0 0 0 / 18%);
+}
+
+.garden--single {
+  /* Single focused plant scene — no multi-plot paging. */
 }
 
 @keyframes overlay-breathe {
@@ -35,22 +45,15 @@
   right: 4%;
   top: 2%;
   translate: 0 0;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
   display: grid;
   place-items: center;
-  border: 1px solid rgb(229 207 142 / 65%);
-  box-shadow:
-    0 6px 14px rgb(0 0 0 / 28%),
-    inset 0 1px 0 rgb(255 255 255 / 12%);
-  backdrop-filter: blur(8px);
+  border: 1px solid rgb(210 220 180 / 55%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 22%);
   cursor: pointer;
   appearance: none;
-  transition:
-    scale 150ms ease,
-    background 150ms ease,
-    border-color 150ms ease,
-    box-shadow 150ms ease;
+  transition: background 150ms ease, border-color 150ms ease;
 }
 
 .nursery svg {
@@ -62,20 +65,16 @@
 .harvestEdgeIndicator {
   position: absolute;
   z-index: 4;
-  width: 2rem;
-  height: 2rem;
+  width: 2.25rem;
+  height: 2.25rem;
   translate: 0 -50%;
   display: grid;
   place-items: center;
-  border: 2px solid #fff0a6;
-  border-radius: 0.625rem;
-  background: linear-gradient(145deg, #ffe66b, #d49a24);
+  border: 1px solid #c4a035;
+  border-radius: 0.5rem;
+  background: #f0d56a;
   color: #3c2804;
-  box-shadow:
-    0 0 10px rgb(255 230 107 / 100%),
-    0 0 22px rgb(255 184 53 / 75%),
-    0 6px 14px rgb(0 0 0 / 45%);
-  animation: harvest-edge-pulse 1.4s ease-in-out infinite alternate;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 28%);
 }
 
 .harvestEdgeIndicatorLeft {
@@ -99,21 +98,17 @@
 .actionEdgeIndicator {
   position: absolute;
   z-index: 4;
-  width: 2rem;
-  height: 2rem;
+  width: 2.25rem;
+  height: 2.25rem;
   translate: 0 -50%;
   display: grid;
   place-items: center;
-  border: 2px solid #fff4bb;
-  border-radius: 0.625rem;
-  background: linear-gradient(145deg, #f9c74f, #d97706);
+  border: 1px solid #c4841a;
+  border-radius: 0.5rem;
+  background: #f0b84a;
   color: #3b2104;
-  box-shadow:
-    0 0 10px rgb(249 199 79 / 90%),
-    0 0 20px rgb(217 119 6 / 55%),
-    0 6px 14px rgb(0 0 0 / 45%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 28%);
   pointer-events: none;
-  animation: action-edge-pulse 1.5s ease-in-out infinite alternate;
 }
 
 .actionEdgeIndicatorLeft {
@@ -143,16 +138,12 @@
 }
 
 .nursery:hover {
-  border-color: #e8ff93;
+  border-color: #d7e8a8;
   background: rgb(38 58 32 / 92%);
-  box-shadow:
-    0 8px 18px rgb(0 0 0 / 36%),
-    0 0 12px rgb(211 246 111 / 20%);
-  scale: 1.06;
 }
 
 .nursery:active {
-  scale: 0.96;
+  background: rgb(20 34 18 / 90%);
 }
 
 .previousNursery {
@@ -283,7 +274,7 @@
   width: 28%;
   height: 27%;
   min-width: 44px;
-  min-height: 44px;
+  min-height: 72px;
   translate: -50% -73%;
   display: flex;
   flex-direction: column;
@@ -297,6 +288,13 @@
   background: transparent;
   color: inherit;
   outline: none;
+}
+
+.bed--single {
+  width: 46%;
+  height: 52%;
+  min-width: 140px;
+  min-height: 180px;
 }
 
 .bed > * {
@@ -357,21 +355,18 @@
 .plantToolButton {
   position: absolute;
   z-index: 8;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 3rem;
+  height: 3rem;
   translate: -50% -50%;
   display: grid;
   place-items: center;
-  border: 2px solid rgb(232 255 147 / 85%);
+  border: 2px solid #d7e8a8;
   border-radius: 999px;
-  background: linear-gradient(145deg, #4c663b, #253b24);
+  background: #2f4728;
   color: #fffbea;
-  box-shadow:
-    0 8px 18px rgb(0 0 0 / 42%),
-    0 0 14px rgb(211 246 111 / 45%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
   cursor: pointer;
   appearance: none;
-  animation: plant-tool-pulse 1.8s ease-in-out infinite;
 }
 
 .plantToolButton:active {
@@ -395,18 +390,17 @@
   z-index: 7;
   top: 5%;
   left: 50%;
-  padding: 0.2rem 0.55rem;
+  padding: 0.25rem 0.55rem;
   translate: -50% 0;
-  border: 1px solid rgb(232 255 147 / 85%);
-  border-radius: 999px;
+  border: 1px solid rgb(215 232 168 / 70%);
+  border-radius: 0.5rem;
   background: rgb(24 42 23 / 92%);
   color: #e8ff93;
   font-size: 0.9rem;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 70%);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 38%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 28%);
   pointer-events: none;
   animation: plant-earnings-pop 1.5s ease-out forwards;
 }
@@ -416,12 +410,12 @@
   z-index: 6;
   top: 24%;
   right: 0;
-  width: 3.25rem;
-  height: 3.25rem;
+  width: 3.35rem;
+  height: 3.35rem;
   display: grid;
   place-items: center;
   border-radius: 50%;
-  filter: drop-shadow(0 3px 5px rgb(0 0 0 / 55%));
+  box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
   pointer-events: none;
 }
 
@@ -439,15 +433,15 @@
 }
 
 .plantEarningTimerAmount {
-  font-size: 0.78rem;
-  font-weight: 800;
+  font-size: 0.82rem;
+  font-weight: 700;
 }
 
 .plantEarningTimerCountdown {
   margin-top: 0.15rem;
-  font-size: 0.52rem;
+  font-size: 0.62rem;
   font-variant-numeric: tabular-nums;
-  opacity: 0.9;
+  opacity: 0.95;
 }
 
 .plantEarningTimerPaused .plantEarningTimerInner {
@@ -483,15 +477,15 @@
 
 .bed[aria-pressed="true"] .plant,
 .bed:active .plant {
-  transform: translateY(-6%) scale(1.06);
-  filter: drop-shadow(0 10px 7px rgb(24 33 10 / 55%));
+  transform: translateY(-3%) scale(1.03);
+  filter: drop-shadow(0 4px 3px rgb(24 33 10 / 40%));
 }
 
 .plant {
   min-height: 0;
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 8px 6px rgb(24 33 10 / 50%));
+  filter: drop-shadow(0 3px 3px rgb(24 33 10 / 35%));
   transition: transform 120ms ease, filter 120ms ease;
 }
 
@@ -506,9 +500,6 @@
   translate: -50% -50%;
   pointer-events: none;
   transform-origin: 50% 80%;
-  animation:
-    overlay-breathe 3.6s ease-in-out infinite,
-    overlay-sway 5.2s ease-in-out infinite;
 }
 
 .insectOverlayLayer {
@@ -521,9 +512,8 @@
 .insectOverlay {
   position: absolute;
   object-fit: contain;
-  filter: drop-shadow(0 4px 3px rgb(0 0 0 / 45%));
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 30%));
   transform-origin: 50% 50%;
-  animation: insect-hover 2.8s ease-in-out infinite alternate;
 }
 
 .insectOverlayOne {
@@ -553,20 +543,11 @@
 }
 
 .plantSparkles {
-  position: absolute;
-  z-index: 4;
-  inset: 0;
-  pointer-events: none;
+  display: none;
 }
 
 .plantSparkles i {
-  position: absolute;
-  width: 0.55rem;
-  height: 0.55rem;
-  background: #fffbd1;
-  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
-  filter: drop-shadow(0 0 5px #d3f66f);
-  animation: plant-sparkle 2.4s ease-in-out infinite;
+  display: none;
 }
 
 .plantSparkles i:nth-child(1) {
@@ -599,43 +580,28 @@
 }
 
 .bed .plant.activePlant {
-  filter:
-    drop-shadow(0 0 10px rgb(232 255 147 / 100%))
-    drop-shadow(0 0 24px rgb(211 246 111 / 90%))
-    drop-shadow(0 0 38px rgb(163 230 53 / 75%));
-  animation: active-plan-glow 1.35s ease-in-out infinite alternate;
+  filter: drop-shadow(0 3px 3px rgb(24 33 10 / 40%));
+  outline: 2px solid rgb(215 232 168 / 85%);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
 }
 
 .bed .plant.needsWater {
-  filter: grayscale(1) saturate(0.25) brightness(0.78);
+  filter: grayscale(0.85) saturate(0.35) brightness(0.82);
   animation: none;
-}
-
-@keyframes active-plan-glow {
-  from {
-    filter:
-      drop-shadow(0 0 8px rgb(232 255 147 / 85%))
-      drop-shadow(0 0 18px rgb(211 246 111 / 70%));
-  }
-  to {
-    filter:
-      drop-shadow(0 0 14px rgb(232 255 147 / 100%))
-      drop-shadow(0 0 30px rgb(211 246 111 / 95%))
-      drop-shadow(0 0 48px rgb(163 230 53 / 85%));
-  }
 }
 
 .plantName {
   width: 100%;
-  height: 2.5rem;
+  height: 2.75rem;
   overflow: visible;
   fill: #fffbea;
-  font-size: 0.6875rem;
-  font-weight: 600;
+  font-size: 0.8125rem;
+  font-weight: 700;
   letter-spacing: 0.01em;
   paint-order: stroke;
-  stroke: rgb(0 0 0 / 55%);
-  stroke-width: 2px;
+  stroke: rgb(0 0 0 / 65%);
+  stroke-width: 2.5px;
   stroke-linejoin: round;
 }
 
@@ -644,8 +610,13 @@
   z-index: 2;
   translate: -50% -100%;
   pointer-events: none;
-  width: 11%;
-  filter: drop-shadow(0 5px 3px rgb(24 33 10 / 50%));
+  width: 14%;
+  filter: drop-shadow(0 2px 2px rgb(24 33 10 / 35%));
+  opacity: 0.92;
+}
+
+.garden--single .plantName {
+  font-size: 0.95rem;
 }
 
 .gardener.facingLeft {
