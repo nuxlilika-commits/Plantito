@@ -86,31 +86,30 @@ export async function syncCareNotifications(
   )
 
   const now = Date.now()
-  const upcoming = activePurchases(purchases).flatMap((purchase) => {
+  type UpcomingCare = {
+    kind: "scheduled" | "overdue"
+    purchase: CareNotifyPurchase
+    dueAt: number
+    stage: Exclude<PlantCareStage, null>
+  }
+  const upcoming: UpcomingCare[] = []
+  for (const purchase of activePurchases(purchases)) {
     const status = statusByPurchase.get(purchase.id)
     const dueAt = getOverlayDueAtMs(purchase.id, purchase.purchasedAt, status)
-    if (dueAt === null) return []
+    if (dueAt === null) continue
     const stage = resolveOverlayKind(purchase.id, status)
     if (dueAt > now + 5_000) {
-      return [
-        {
-          kind: "scheduled" as const,
-          purchase,
-          dueAt,
-          stage,
-        },
-      ]
+      upcoming.push({ kind: "scheduled", purchase, dueAt, stage })
+      continue
     }
     // Already due: keep an AlarmManager backup so force-close still notifies.
-    return [
-      {
-        kind: "overdue" as const,
-        purchase,
-        dueAt: now + OVERDUE_BACKUP_DELAY_MS,
-        stage,
-      },
-    ]
-  })
+    upcoming.push({
+      kind: "overdue",
+      purchase,
+      dueAt: now + OVERDUE_BACKUP_DELAY_MS,
+      stage,
+    })
+  }
 
   const keepIds = new Set(
     upcoming.map((item) =>
