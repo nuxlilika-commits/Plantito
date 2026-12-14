@@ -1,7 +1,7 @@
 "use client"
 
 import {
-  getLocalNotifications,
+  ensureNotificationPermission,
   presentNativeNotifications,
 } from "@/lib/native-notifications"
 
@@ -19,17 +19,7 @@ function notificationId(kind: "deposit" | "withdrawal") {
 
 /** Ensure notification permission / channel are ready for admin alerts. */
 export async function prepareAdminQueueNotifications() {
-  await getLocalNotifications(CHANNEL)
-  // Warm the browser Notification permission when not on Capacitor.
-  if (typeof window === "undefined" || !("Notification" in window)) return
-  if (!window.isSecureContext) return
-  if (Notification.permission === "default") {
-    try {
-      await Notification.requestPermission()
-    } catch {
-      // Ignore — alerts simply won't show until granted.
-    }
-  }
+  await ensureNotificationPermission(CHANNEL)
 }
 
 /** System tray / browser notification when pending deposit or withdrawal rises. */

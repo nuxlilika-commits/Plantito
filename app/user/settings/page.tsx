@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { Power } from "lucide-react"
+import { BellRing, Power } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -19,12 +19,71 @@ import { Button } from "@/components/ui/button"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { UserSessionManager } from "@/components/user/user-session-manager"
+import { isCapacitorNative } from "@/lib/capacitor"
+import {
+  ensureNotificationPermission,
+  presentNativeNotifications,
+} from "@/lib/native-notifications"
 import { signOutCurrentBrowserAccount } from "@/lib/supabase/client"
+
+const TEST_CHANNEL = {
+  id: "plantito-wallet",
+  name: "Wallet alerts",
+  description: "Deposit and withdrawal updates for your wallet",
+} as const
 
 export default function UserSettingsPage() {
   const router = useRouter()
   const [signingOut, setSigningOut] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [testingNotif, setTestingNotif] = useState(false)
+
+  async function onSendTestNotification() {
+    if (testingNotif) return
+    setTestingNotif(true)
+    try {
+      const granted = await ensureNotificationPermission(TEST_CHANNEL)
+      if (!granted) {
+        toast.error("Notifications are blocked", {
+          description:
+            "Allow notifications for Plantito in system settings, then try again.",
+        })
+        return
+      }
+
+      const ok = await presentNativeNotifications(TEST_CHANNEL, [
+        {
+          id: 9_001_001,
+          title: "Plantito test",
+          body: "If you see this in the notification panel, tray delivery works.",
+          channelId: TEST_CHANNEL.id,
+          extra: { source: "settings-test", route: "/user/settings" },
+        },
+      ])
+
+      if (ok) {
+        toast.success("Test notification sent", {
+          description: isCapacitorNative()
+            ? "Check the phone notification panel / shade."
+            : "Check the browser notification toast.",
+        })
+        return
+      }
+
+      toast.error("Could not post notification", {
+        description: isCapacitorNative()
+          ? "Native plugin failed and web fallback is disabled inside the APK."
+          : "Browser notifications failed. Check permission and HTTPS.",
+      })
+    } catch (error) {
+      toast.error("Test notification failed", {
+        description:
+          error instanceof Error ? error.message : "Please try again.",
+      })
+    } finally {
+      setTestingNotif(false)
+    }
+  }
 
   async function onSignOut() {
     if (signingOut) return
@@ -62,6 +121,34 @@ export default function UserSettingsPage() {
         }
       >
         <UserSessionManager />
+        <section
+          aria-labelledby="notification-settings-title"
+          className="space-y-4 border-t border-slate-700/70 pt-5"
+        >
+          <div>
+            <h2
+              id="notification-settings-title"
+              className="text-base font-semibold text-slate-50"
+            >
+              Notifications
+            </h2>
+            <p className="mt-1 text-sm text-slate-300">
+              Send a one-off system tray alert to verify permission and delivery
+              on this device.
+            </p>
+          </div>
+          <Button
+            type="button"
+            disabled={testingNotif}
+            onClick={() => {
+              void onSendTestNotification()
+            }}
+            className="h-11 w-full border border-emerald-500/40 bg-emerald-500/15 text-base font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <BellRing className="mr-2 size-4" aria-hidden />
+            {testingNotif ? "Sending…" : "Send test notification"}
+          </Button>
+        </section>
         <section
           aria-labelledby="session-settings-title"
           className="space-y-4 border-t border-slate-700/70 pt-5"

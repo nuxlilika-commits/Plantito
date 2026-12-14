@@ -7,6 +7,7 @@ import { toast, Toaster } from "sonner"
 import { HowItWorks } from "@/components/advertisment/how_it-works"
 import { CareNotificationSync } from "@/components/user/care-notification-sync"
 import { MemberPlantProvider } from "@/components/user/member-plant-context"
+import { NotificationPermissionGate } from "@/components/user/notification-permission-gate"
 import { UserBottomNav } from "@/components/user/user-bottom-nav"
 import { UserAccessLoading } from "@/components/user/loader/loading"
 import { MemberStatusProvider } from "@/components/user/member-status-context"
@@ -236,6 +237,7 @@ export function UserShell({ children }: { children: ReactNode }) {
           {...(!isPublicUserRoute ? { "data-user-comfort": "" } : {})}
         >
           <MemberPlantProvider enabled={!isPublicUserRoute}>
+            <NotificationPermissionGate enabled={isMemberApp} />
             <CareNotificationSync enabled={isMemberApp} />
             <WalletNotificationSync enabled={isMemberApp} />
             <div

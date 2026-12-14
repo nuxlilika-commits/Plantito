@@ -15,9 +15,9 @@ const CHANNEL = {
 
 const SOURCE = "wallet-inbox"
 const DEFAULT_ROUTE = "/user/notifications"
-/** Bumped so the old silent baseline no longer suppresses existing alerts. */
-const POSTED_IDS_KEY = "plantito.wallet-inbox.posted-ids.v2"
-const BOOTSTRAPPED_KEY = "plantito.wallet-inbox.tray-bootstrapped.v2"
+/** Bumped when delivery path changes so catch-up can fire again on APK. */
+const POSTED_IDS_KEY = "plantito.wallet-inbox.posted-ids.v3"
+const BOOTSTRAPPED_KEY = "plantito.wallet-inbox.tray-bootstrapped.v3"
 /** Catch up unread wallet alerts from the last week (capped). */
 const CATCHUP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 const MAX_CATCHUP = 5

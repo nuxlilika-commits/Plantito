@@ -3,6 +3,7 @@
 import { isCapacitorNative, whenCapacitorNative } from "@/lib/capacitor"
 
 export const NATIVE_NOTIFICATION_SMALL_ICON = "ic_stat_plantito"
+export const NOTIFICATION_PERMISSION_EVENT = "plantito-notification-permission"
 
 type LocalNotificationsPlugin =
   typeof import("@capacitor/local-notifications").LocalNotifications
@@ -27,6 +28,46 @@ const channelsReady = new Set<string>()
  */
 const NEVER_EXACT = false
 
+function emitPermissionEvent(granted: boolean) {
+  if (typeof window === "undefined") return
+  window.dispatchEvent(
+    new CustomEvent(NOTIFICATION_PERMISSION_EVENT, { detail: { granted } }),
+  )
+}
+
+/**
+ * Ask for notification permission (native tray + browser). Prefer calling from
+ * a user gesture on Android 13+.
+ */
+export async function ensureNotificationPermission(channel?: {
+  id: string
+  name: string
+  description: string
+}): Promise<boolean> {
+  if (await whenCapacitorNative(5_000)) {
+    const plugin = await getLocalNotifications(channel)
+    const granted = plugin != null
+    emitPermissionEvent(granted)
+    return granted
+  }
+
+  if (typeof window === "undefined" || !("Notification" in window)) return false
+  if (!window.isSecureContext) return false
+
+  let permission = Notification.permission
+  if (permission === "default") {
+    try {
+      permission = await Notification.requestPermission()
+    } catch {
+      emitPermissionEvent(false)
+      return false
+    }
+  }
+  const granted = permission === "granted"
+  emitPermissionEvent(granted)
+  return granted
+}
+
 export async function getLocalNotifications(
   channel?: {
     id: string
@@ -36,39 +77,51 @@ export async function getLocalNotifications(
 ): Promise<LocalNotificationsPlugin | null> {
   if (!(await whenCapacitorNative(5_000)) || !isCapacitorNative()) return null
 
-  const { Capacitor } = await import("@capacitor/core")
-  if (!Capacitor.isPluginAvailable("LocalNotifications")) return null
-
-  const { LocalNotifications } = await import("@capacitor/local-notifications")
-
-  if (channel && !channelsReady.has(channel.id)) {
-    try {
-      await LocalNotifications.createChannel({
-        id: channel.id,
-        name: channel.name,
-        description: channel.description,
-        importance: 5,
-        visibility: 1,
-        vibration: true,
-        lights: true,
-      })
-      channelsReady.add(channel.id)
-    } catch {
-      channelsReady.add(channel.id)
-    }
-  }
-
   try {
+    const { Capacitor } = await import("@capacitor/core")
+    // Soft check only — some remote-WebView builds report false incorrectly.
+    if (
+      Capacitor.isPluginAvailable &&
+      !Capacitor.isPluginAvailable("LocalNotifications") &&
+      process.env.NODE_ENV !== "production"
+    ) {
+      console.warn(
+        "[native-notifications] LocalNotifications plugin not reported available",
+      )
+    }
+
+    const { LocalNotifications } = await import("@capacitor/local-notifications")
+
+    if (channel && !channelsReady.has(channel.id)) {
+      try {
+        await LocalNotifications.createChannel({
+          id: channel.id,
+          name: channel.name,
+          description: channel.description,
+          importance: 5,
+          visibility: 1,
+          vibration: true,
+          lights: true,
+        })
+        channelsReady.add(channel.id)
+      } catch {
+        channelsReady.add(channel.id)
+      }
+    }
+
     const current = await LocalNotifications.checkPermissions()
     if (current.display !== "granted") {
       const requested = await LocalNotifications.requestPermissions()
       if (requested.display !== "granted") return null
     }
-  } catch {
+
+    return LocalNotifications
+  } catch (error) {
+    if (process.env.NODE_ENV !== "production") {
+      console.warn("[native-notifications] plugin init failed", error)
+    }
     return null
   }
-
-  return LocalNotifications
 }
 
 /**
@@ -80,6 +133,8 @@ async function presentWebNotifications(
 ): Promise<boolean> {
   if (typeof window === "undefined" || !("Notification" in window)) return false
   if (!window.isSecureContext) return false
+  // Android Capacitor WebView does not reliably support the web Notification API.
+  if (isCapacitorNative()) return false
 
   let permission = Notification.permission
   if (permission === "default") {
@@ -117,7 +172,7 @@ async function presentWebNotifications(
 
 /**
  * Post or schedule a real Android/iOS system tray notification.
- * Falls back to the browser Notification API on web.
+ * Falls back to the browser Notification API on web only.
  * Never toast/sonner/window.alert. Never opens Alarms & reminders.
  */
 export async function presentNativeNotifications(
@@ -137,9 +192,9 @@ export async function presentNativeNotifications(
     await LocalNotifications.schedule({
       notifications: notifications.map((item) => {
         const immediate = !item.at || item.at.getTime() <= now
-        // Always pass schedule.at — iOS needs it; a near-future `at` also
-        // fires immediately on Android when the timestamp is essentially now.
-        const at = immediate ? new Date(now + 750) : item.at
+        // Immediate: omit `schedule` so Android calls NotificationManager.notify
+        // now. A near-future `at` + inexact AlarmManager can be delayed for
+        // minutes/hours under Doze and looks like "no notification".
         return {
           id: item.id,
           title: item.title,
@@ -148,10 +203,14 @@ export async function presentNativeNotifications(
           channelId: item.channelId,
           foreground: true,
           isExactNotification: NEVER_EXACT,
-          schedule: {
-            at,
-            allowWhileIdle: true,
-          },
+          ...(immediate
+            ? {}
+            : {
+                schedule: {
+                  at: item.at,
+                  allowWhileIdle: true,
+                },
+              }),
           extra: item.extra,
         }
       }),
