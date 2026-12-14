@@ -19,17 +19,16 @@ import { Button } from "@/components/ui/button"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { UserSessionManager } from "@/components/user/user-session-manager"
-import { isCapacitorNative } from "@/lib/capacitor"
 import {
   ensureNotificationPermission,
-  presentNativeNotifications,
+  presentNativeNotificationsDetailed,
 } from "@/lib/native-notifications"
 import { signOutCurrentBrowserAccount } from "@/lib/supabase/client"
 
 const TEST_CHANNEL = {
-  id: "plantito-wallet",
-  name: "Wallet alerts",
-  description: "Deposit and withdrawal updates for your wallet",
+  id: "plantito-alerts",
+  name: "Plantito alerts",
+  description: "System tray alerts for Plantito",
 } as const
 
 export default function UserSettingsPage() {
@@ -51,9 +50,10 @@ export default function UserSettingsPage() {
         return
       }
 
-      const ok = await presentNativeNotifications(TEST_CHANNEL, [
+      const result = await presentNativeNotificationsDetailed(TEST_CHANNEL, [
         {
-          id: 9_001_001,
+          // Unique id each tap so Android can't collapse/suppress repeats.
+          id: 9_000_000 + (Date.now() % 1_000_000),
           title: "Plantito test",
           body: "If you see this in the notification panel, tray delivery works.",
           channelId: TEST_CHANNEL.id,
@@ -61,19 +61,32 @@ export default function UserSettingsPage() {
         },
       ])
 
-      if (ok) {
-        toast.success("Test notification sent", {
-          description: isCapacitorNative()
-            ? "Check the phone notification panel / shade."
-            : "Check the browser notification toast.",
+      const where = result.native ? "APK/native" : "browser"
+      const detail = [
+        where,
+        `scheduled=${result.scheduledIds.length}`,
+        `delivered=${result.deliveredIds.length}`,
+        result.error,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+
+      if (result.ok && result.deliveredIds.length > 0) {
+        toast.success("Test notification is in the shade", {
+          description: detail,
+        })
+        return
+      }
+
+      if (result.ok) {
+        toast.message("Native schedule accepted", {
+          description: `${detail}. Pull down the status bar now. If empty, open App info → Notifications and enable all Plantito channels.`,
         })
         return
       }
 
       toast.error("Could not post notification", {
-        description: isCapacitorNative()
-          ? "Native plugin failed and web fallback is disabled inside the APK."
-          : "Browser notifications failed. Check permission and HTTPS.",
+        description: detail,
       })
     } catch (error) {
       toast.error("Test notification failed", {

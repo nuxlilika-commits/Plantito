@@ -18,6 +18,15 @@ export type NativeNotificationInput = {
   at?: Date
 }
 
+export type PresentNativeNotificationResult = {
+  ok: boolean
+  native: boolean
+  permissionGranted: boolean
+  scheduledIds: number[]
+  deliveredIds: number[]
+  error?: string
+}
+
 const channelsReady = new Set<string>()
 
 /**
@@ -33,6 +42,33 @@ function emitPermissionEvent(granted: boolean) {
   window.dispatchEvent(
     new CustomEvent(NOTIFICATION_PERMISSION_EVENT, { detail: { granted } }),
   )
+}
+
+async function ensureChannel(
+  LocalNotifications: LocalNotificationsPlugin,
+  channel: { id: string; name: string; description: string },
+) {
+  if (channelsReady.has(channel.id)) return
+  try {
+    // Re-create so a previously silent/low channel can become visible again.
+    try {
+      await LocalNotifications.deleteChannel({ id: channel.id })
+    } catch {
+      // Channel may not exist yet.
+    }
+    await LocalNotifications.createChannel({
+      id: channel.id,
+      name: channel.name,
+      description: channel.description,
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+      lights: true,
+    })
+    channelsReady.add(channel.id)
+  } catch (error) {
+    console.warn("[native-notifications] createChannel failed", error)
+  }
 }
 
 /**
@@ -82,8 +118,7 @@ export async function getLocalNotifications(
     // Soft check only — some remote-WebView builds report false incorrectly.
     if (
       Capacitor.isPluginAvailable &&
-      !Capacitor.isPluginAvailable("LocalNotifications") &&
-      process.env.NODE_ENV !== "production"
+      !Capacitor.isPluginAvailable("LocalNotifications")
     ) {
       console.warn(
         "[native-notifications] LocalNotifications plugin not reported available",
@@ -92,21 +127,8 @@ export async function getLocalNotifications(
 
     const { LocalNotifications } = await import("@capacitor/local-notifications")
 
-    if (channel && !channelsReady.has(channel.id)) {
-      try {
-        await LocalNotifications.createChannel({
-          id: channel.id,
-          name: channel.name,
-          description: channel.description,
-          importance: 5,
-          visibility: 1,
-          vibration: true,
-          lights: true,
-        })
-        channelsReady.add(channel.id)
-      } catch {
-        channelsReady.add(channel.id)
-      }
+    if (channel) {
+      await ensureChannel(LocalNotifications, channel)
     }
 
     const current = await LocalNotifications.checkPermissions()
@@ -117,9 +139,7 @@ export async function getLocalNotifications(
 
     return LocalNotifications
   } catch (error) {
-    if (process.env.NODE_ENV !== "production") {
-      console.warn("[native-notifications] plugin init failed", error)
-    }
+    console.warn("[native-notifications] plugin init failed", error)
     return null
   }
 }
@@ -133,7 +153,7 @@ async function presentWebNotifications(
 ): Promise<boolean> {
   if (typeof window === "undefined" || !("Notification" in window)) return false
   if (!window.isSecureContext) return false
-  // Android Capacitor WebView does not reliably support the web Notification API.
+  // Android Capacitor WebView does not put web Notifications in the system shade.
   if (isCapacitorNative()) return false
 
   let permission = Notification.permission
@@ -161,13 +181,24 @@ async function presentWebNotifications(
         }
       }
     } catch (error) {
-      if (process.env.NODE_ENV !== "production") {
-        console.warn("[native-notifications] web notify failed", error)
-      }
+      console.warn("[native-notifications] web notify failed", error)
       return false
     }
   }
   return true
+}
+
+async function readDeliveredIds(
+  LocalNotifications: LocalNotificationsPlugin,
+): Promise<number[]> {
+  try {
+    const delivered = await LocalNotifications.getDeliveredNotifications()
+    return (delivered.notifications ?? [])
+      .map((item) => item.id)
+      .filter((id): id is number => typeof id === "number")
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -179,17 +210,58 @@ export async function presentNativeNotifications(
   channel: { id: string; name: string; description: string },
   notifications: NativeNotificationInput[],
 ): Promise<boolean> {
-  if (notifications.length === 0) return false
-  const LocalNotifications = await getLocalNotifications(channel)
+  const result = await presentNativeNotificationsDetailed(channel, notifications)
+  return result.ok
+}
+
+/** Same as presentNativeNotifications, with diagnostics for Settings test. */
+export async function presentNativeNotificationsDetailed(
+  channel: { id: string; name: string; description: string },
+  notifications: NativeNotificationInput[],
+): Promise<PresentNativeNotificationResult> {
+  if (notifications.length === 0) {
+    return {
+      ok: false,
+      native: isCapacitorNative(),
+      permissionGranted: false,
+      scheduledIds: [],
+      deliveredIds: [],
+      error: "No notifications to post",
+    }
+  }
+
+  const native = await whenCapacitorNative(5_000)
+  const LocalNotifications = native ? await getLocalNotifications(channel) : null
+
   if (!LocalNotifications) {
-    return presentWebNotifications(
+    if (native || isCapacitorNative()) {
+      return {
+        ok: false,
+        native: true,
+        permissionGranted: false,
+        scheduledIds: [],
+        deliveredIds: [],
+        error:
+          "Native LocalNotifications unavailable or permission denied. Enable notifications for Plantito in system settings.",
+      }
+    }
+
+    const webOk = await presentWebNotifications(
       notifications.map((item) => ({ ...item, channelId: channel.id })),
     )
+    return {
+      ok: webOk,
+      native: false,
+      permissionGranted: webOk,
+      scheduledIds: [],
+      deliveredIds: [],
+      error: webOk ? undefined : "Browser notification permission missing or blocked",
+    }
   }
 
   const now = Date.now()
   try {
-    await LocalNotifications.schedule({
+    const scheduled = await LocalNotifications.schedule({
       notifications: notifications.map((item) => {
         const immediate = !item.at || item.at.getTime() <= now
         // Immediate: omit `schedule` so Android calls NotificationManager.notify
@@ -200,7 +272,7 @@ export async function presentNativeNotifications(
           title: item.title,
           body: item.body,
           smallIcon: NATIVE_NOTIFICATION_SMALL_ICON,
-          channelId: item.channelId,
+          channelId: item.channelId || channel.id,
           foreground: true,
           isExactNotification: NEVER_EXACT,
           ...(immediate
@@ -215,13 +287,46 @@ export async function presentNativeNotifications(
         }
       }),
     })
-    return true
-  } catch (error) {
-    if (process.env.NODE_ENV !== "production") {
-      console.warn("[native-notifications] schedule failed", error)
+
+    const scheduledIds = (scheduled.notifications ?? [])
+      .map((item) => item.id)
+      .filter((id): id is number => typeof id === "number")
+
+    // Give NotificationManager a beat, then see if Android lists it as delivered.
+    // Some OEMs lag; absence here is a hint, not absolute proof of failure.
+    await new Promise((resolve) => window.setTimeout(resolve, 400))
+    const deliveredIds = await readDeliveredIds(LocalNotifications)
+    const expected = new Set(notifications.map((item) => item.id))
+    const confirmed = deliveredIds.filter((id) => expected.has(id))
+    const immediateCount = notifications.filter(
+      (item) => !item.at || item.at.getTime() <= now,
+    ).length
+
+    const posted = scheduledIds.length > 0
+    let error = scheduled.warning
+    if (immediateCount > 0 && posted && confirmed.length === 0) {
+      error =
+        scheduled.warning ||
+        "Native schedule accepted, but Android did not list it as delivered yet. Check App info → Notifications (all channels On)."
     }
-    return presentWebNotifications(
-      notifications.map((item) => ({ ...item, channelId: channel.id })),
-    )
+
+    return {
+      ok: posted,
+      native: true,
+      permissionGranted: true,
+      scheduledIds,
+      deliveredIds: confirmed,
+      error,
+    }
+  } catch (error) {
+    console.warn("[native-notifications] schedule failed", error)
+    return {
+      ok: false,
+      native: true,
+      permissionGranted: true,
+      scheduledIds: [],
+      deliveredIds: [],
+      error: error instanceof Error ? error.message : "Native schedule failed",
+    }
   }
 }

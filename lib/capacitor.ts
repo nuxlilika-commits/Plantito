@@ -1,17 +1,34 @@
 type CapacitorBridge = {
   isNativePlatform?: () => boolean
+  getPlatform?: () => string
+  isPluginAvailable?: (name: string) => boolean
 }
 
-type CapacitorWindow = Window & { Capacitor?: CapacitorBridge }
+type CapacitorWindow = Window & {
+  Capacitor?: CapacitorBridge
+  androidBridge?: unknown
+  webkit?: { messageHandlers?: { bridge?: unknown } }
+}
+
+function getCapacitorWindow(): CapacitorWindow | undefined {
+  if (typeof window === "undefined") return undefined
+  return window as CapacitorWindow
+}
 
 function getCapacitorBridge() {
-  if (typeof window === "undefined") return undefined
-  return (window as CapacitorWindow).Capacitor
+  return getCapacitorWindow()?.Capacitor
 }
 
 /** True when running inside a Capacitor native shell (Android/iOS). */
 export function isCapacitorNative(): boolean {
-  return Boolean(getCapacitorBridge()?.isNativePlatform?.())
+  const win = getCapacitorWindow()
+  if (!win) return false
+  if (win.Capacitor?.isNativePlatform?.()) return true
+  // Remote WebView can expose the bridge before Capacitor JS finishes merging.
+  if (win.androidBridge) return true
+  if (win.webkit?.messageHandlers?.bridge) return true
+  const platform = win.Capacitor?.getPlatform?.()
+  return platform === "android" || platform === "ios"
 }
 
 /**
