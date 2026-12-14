@@ -303,10 +303,13 @@ export async function presentNativeNotificationsDetailed(
     ).length
 
     const posted = scheduledIds.length > 0
-    let error = scheduled.warning
+    const warningText = scheduled.warning
+      ? `${scheduled.warning.code}: ${scheduled.warning.message}`
+      : undefined
+    let error: string | undefined = warningText
     if (immediateCount > 0 && posted && confirmed.length === 0) {
       error =
-        scheduled.warning ||
+        warningText ||
         "Native schedule accepted, but Android did not list it as delivered yet. Check App info → Notifications (all channels On)."
     }
 
