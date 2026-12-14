@@ -1,19 +1,28 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { Check, Copy, Link2, LoaderCircle, Share2 } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import { Check, Copy, Link2, Share2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { useMemberQuery } from "@/hooks/use-member-query"
-import { claimReferralCommission, loadReferralSummary } from "@/lib/supabase/data"
+import {
+  loadReferralInvitees,
+  loadReferralSummary,
+} from "@/lib/supabase/data"
 
 const pesoFormatter = new Intl.NumberFormat("en-PH", {
   style: "currency",
   currency: "PHP",
   maximumFractionDigits: 0,
+})
+
+const joinedFormatter = new Intl.DateTimeFormat("en-PH", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
 })
 
 async function copyText(value: string) {
@@ -26,9 +35,11 @@ async function copyText(value: string) {
 }
 
 export default function ReferralPage() {
-  const { data: summary, error } = useMemberQuery(loadReferralSummary)
+  const { data: summary, error: summaryError } =
+    useMemberQuery(loadReferralSummary)
+  const { data: invitees, error: inviteesError } =
+    useMemberQuery(loadReferralInvitees)
   const [copied, setCopied] = useState<"code" | "link" | null>(null)
-  const [claimingLevel, setClaimingLevel] = useState<number | null>(null)
 
   useEffect(() => {
     if (!copied) return
@@ -36,28 +47,25 @@ export default function ReferralPage() {
     return () => window.clearTimeout(timer)
   }, [copied])
 
-  if (error) return <p role="alert" className="p-4 text-rose-300">{error}</p>
-  if (!summary) return <p className="p-4 text-slate-400">Loading referrals…</p>
+  const totalEarned = useMemo(
+    () =>
+      (invitees ?? []).reduce(
+        (sum, invitee) => sum + invitee.earnedAmount,
+        0,
+      ),
+    [invitees],
+  )
+
+  if (summaryError) {
+    return <p role="alert" className="p-4 text-rose-300">{summaryError}</p>
+  }
+  if (!summary) {
+    return <p className="p-4 text-slate-400">Loading referrals…</p>
+  }
+
   const code = summary.username.toUpperCase()
   const link = new URL("/user/auth/register", window.location.origin)
   link.searchParams.set("ref", summary.username)
-  const commissionLevels = Array.from({ length: 10 }, (_, index) => {
-    const level = index + 1
-    return summary.commissionLevels?.find(row => row.level === level) ?? {
-      level,
-      rate: level === 1 ? 10 : 1,
-      claimableAmount: 0,
-      claimedAmount: 0,
-    }
-  })
-
-  // Highlight the highest referral level the user is "at":
-  // 1) prefer the highest level they can claim right now
-  // 2) otherwise fall back to the highest already-claimed level.
-  const highlightLevel =
-    commissionLevels.some((row) => row.claimableAmount > 0)
-      ? Math.max(...commissionLevels.filter((row) => row.claimableAmount > 0).map((row) => row.level))
-      : Math.max(...commissionLevels.filter((row) => row.claimedAmount > 0).map((row) => row.level), 0)
 
   async function onCopyCode() {
     const ok = await copyText(code)
@@ -104,34 +112,6 @@ export default function ReferralPage() {
     }
   }
 
-  async function onClaimLevel(level: number) {
-    if (claimingLevel !== null) return
-    setClaimingLevel(level)
-    try {
-      const amount = await claimReferralCommission(level)
-      toast.success(
-        `${pesoFormatter.format(amount)} added to your deposit balance`,
-      )
-    } catch (claimError) {
-      const message =
-        claimError instanceof Error
-          ? claimError.message
-          : "Could not claim commission"
-      if (
-        message.includes("Could not find the function") ||
-        message.includes("user_claim_referral_commission")
-      ) {
-        toast.error(
-          "Referral commissions are not installed yet. Run the latest database migration.",
-        )
-      } else {
-        toast.error(message)
-      }
-    } finally {
-      setClaimingLevel(null)
-    }
-  }
-
   return (
     <UserPageFrame
       gap="lg"
@@ -148,7 +128,7 @@ export default function ReferralPage() {
     >
       <section
         aria-label="Invite code"
-        className="space-y-4 rounded-2xl bg-gradient-to-br from-cyan-400/15 via-slate-800/40 to-lime-400/10 px-4 py-5 ring-1 ring-cyan-300/20"
+        className="space-y-4 bg-gradient-to-br from-cyan-400/15 via-slate-800/40 to-lime-400/10 px-4 py-5 ring-1 ring-cyan-300/20"
       >
         <div className="space-y-1">
           <p className="text-[11px] font-medium tracking-[0.16em] text-slate-400 uppercase">
@@ -205,89 +185,94 @@ export default function ReferralPage() {
         </div>
       </section>
 
-      <section aria-label="Referral rewards" className="space-y-3">
-        <div className="space-y-1.5">
-          <h2 className="text-base font-semibold text-slate-100">
-            Referral rewards
-          </h2>
-          <p className="text-sm leading-relaxed text-slate-400">
-            Earn a share when friends join and buy their first package. Claims
-            go to your deposit balance for packages only.
-          </p>
+      <section aria-label="Referred members" className="space-y-3">
+        <div className="flex items-end justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-slate-100">
+              Your referrals
+            </h2>
+            <p className="text-sm leading-relaxed text-slate-400">
+              People who joined with your invite, and what you’ve earned from
+              them.
+            </p>
+          </div>
+          {(invitees?.length ?? 0) > 0 ? (
+            <p className="shrink-0 text-right">
+              <span className="block text-[11px] font-medium tracking-wide text-slate-500 uppercase">
+                Total earned
+              </span>
+              <span className="font-semibold tabular-nums text-lime-300">
+                {pesoFormatter.format(totalEarned)}
+              </span>
+            </p>
+          ) : null}
         </div>
 
-        <div className="overflow-hidden rounded-lg ring-1 ring-slate-800/80">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-900/80 text-left text-xs text-slate-500">
-              <tr>
-                <th className="px-3 py-2 font-medium">Level</th>
-                <th className="px-3 py-2 font-medium">Rate</th>
-                <th className="px-3 py-2 text-right font-medium">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80">
-              {commissionLevels.map((level) => {
-                const canClaim = level.claimableAmount > 0
-                const amount = canClaim
-                  ? level.claimableAmount
-                  : level.claimedAmount
-                const isHighlighted = highlightLevel > 0 && level.level === highlightLevel
-                return (
-                  <tr
-                    key={level.level}
-                    className={
-                      isHighlighted
-                        ? "bg-lime-400/15"
-                        : "bg-slate-950/40"
-                    }
-                  >
-                    <td
-                      className={`px-3 py-2 ${
-                        isHighlighted ? "font-semibold text-lime-100" : "text-slate-200"
-                      }`}
+        {inviteesError ? (
+          <p role="alert" className="bg-slate-800/70 px-4 py-3 text-sm text-rose-300">
+            {inviteesError}
+          </p>
+        ) : !invitees ? (
+          <p className="bg-slate-800/70 px-4 py-6 text-center text-sm text-slate-400">
+            Loading members…
+          </p>
+        ) : invitees.length === 0 ? (
+          <div className="bg-slate-800/70 px-4 py-8 text-center">
+            <p className="text-base font-semibold text-slate-100">
+              No referrals yet
+            </p>
+            <p className="mt-1.5 text-sm text-slate-400">
+              Share your code or link. When friends join and grow, they’ll show
+              up here with what you earned.
+            </p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-700/60 bg-slate-800/70 ring-1 ring-slate-700/60">
+            {invitees.map((invitee) => {
+              const joinedLabel = (() => {
+                const date = new Date(invitee.joinedAt)
+                if (Number.isNaN(date.getTime())) return null
+                return joinedFormatter.format(date)
+              })()
+
+              return (
+                <li
+                  key={invitee.userId}
+                  className="flex items-center gap-3 px-3.5 py-3.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[15px] font-semibold text-slate-50">
+                      {invitee.displayName}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-slate-400">
+                      @{invitee.username}
+                      {invitee.isDirect ? " · Direct" : " · Network"}
+                      {joinedLabel ? ` · Joined ${joinedLabel}` : null}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p
+                      className={
+                        invitee.earnedAmount > 0
+                          ? "text-sm font-semibold tabular-nums text-lime-300"
+                          : "text-sm tabular-nums text-slate-500"
+                      }
                     >
-                      {level.level === 1 ? "Direct" : level.level}
-                    </td>
-                    <td
-                      className={`px-3 py-2 tabular-nums ${
-                        isHighlighted ? "text-lime-100" : "text-slate-300"
-                      }`}
-                    >
-                      {level.rate}%
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      {canClaim ? (
-                        <button
-                          type="button"
-                          disabled={claimingLevel !== null}
-                          onClick={() => onClaimLevel(level.level)}
-                          aria-label={`Claim ${pesoFormatter.format(level.claimableAmount)} for level ${level.level}`}
-                          className="inline-flex items-center justify-end gap-1.5 rounded-md bg-lime-400 px-2.5 py-1 text-sm font-semibold text-slate-950 tabular-nums transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {claimingLevel === level.level ? (
-                            <LoaderCircle
-                              className="size-3.5 animate-spin"
-                              aria-hidden
-                            />
-                          ) : null}
-                          Claim {pesoFormatter.format(amount)}
-                        </button>
-                      ) : (
-                        <span
-                          className={`tabular-nums ${
-                            amount > 0 ? "text-slate-100" : "text-slate-600"
-                          }`}
-                        >
-                          {pesoFormatter.format(amount)}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+                      {pesoFormatter.format(invitee.earnedAmount)}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {invitee.claimedAmount > 0
+                        ? `${pesoFormatter.format(invitee.claimedAmount)} claimed`
+                        : invitee.earnedAmount > 0
+                          ? "Earned"
+                          : "No earnings yet"}
+                    </p>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
       </section>
     </UserPageFrame>
   )

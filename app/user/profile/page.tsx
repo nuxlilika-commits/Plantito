@@ -125,7 +125,7 @@ export default function ProfilePage() {
 
         <nav
           aria-label="Account"
-          className="overflow-hidden rounded-2xl bg-slate-800/70"
+          className="overflow-hidden bg-slate-800/70"
         >
           {MENU.map((item, index) => {
             const Icon = item.icon
@@ -138,7 +138,7 @@ export default function ProfilePage() {
                   index > 0 ? "border-t border-slate-700/60" : null,
                 )}
               >
-                <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-950/45 text-lime-300 ring-1 ring-slate-700/70 transition-colors group-hover:bg-lime-400/10 group-hover:ring-lime-400/30">
+                <span className="inline-flex size-10 shrink-0 items-center justify-center bg-slate-950/45 text-lime-300 ring-1 ring-slate-700/70 transition-colors group-hover:bg-lime-400/10 group-hover:ring-lime-400/30">
                   <Icon className="size-5" strokeWidth={1.75} aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">

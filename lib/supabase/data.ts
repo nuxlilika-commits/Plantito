@@ -728,6 +728,8 @@ export async function loadGardenPurchases() {
     purchasedAt: string
     durationMinutes: number
     completed: boolean
+    /** Neglected care — sealed on My Plant; buyable again on Packages. */
+    dead: boolean
   }[] = []
   const pageSize = 200
 
@@ -738,8 +740,8 @@ export async function loadGardenPurchases() {
         "id, package_name, image_url, purchased_at, duration_minutes, status",
       )
       .eq("user_id", userId)
-      // Dead/cancelled plants leave My Plant; completed stay visible.
-      .in("status", ["growing", "harvestable", "completed"])
+      // Dead stays visible (sealed) until the member buys that plant again.
+      .in("status", ["growing", "harvestable", "completed", "dead"])
       .order("purchased_at")
       .order("id")
       .range(offset, offset + pageSize - 1)
@@ -753,6 +755,7 @@ export async function loadGardenPurchases() {
         purchasedAt: row.purchased_at,
         durationMinutes: Number(row.duration_minutes),
         completed: row.status === "completed",
+        dead: row.status === "dead",
       })
     }
 
@@ -763,6 +766,33 @@ export async function loadGardenPurchases() {
 export type DeadPlantNotice = {
   purchaseId: string
   packageName: string
+}
+
+/** Remove a dead (or death-eligible) plant so Packages can sell it again. */
+export async function discardDeadPlant(purchaseId: string): Promise<{
+  purchaseId: string
+  packageName: string
+}> {
+  const { supabase } = await getAuthenticatedUserId()
+  const { data, error } = await supabase.rpc("user_discard_dead_plant", {
+    p_purchase_id: purchaseId,
+  })
+  raiseIfError(error)
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new Error("The discard plant response was invalid.")
+  }
+  const response = data as Record<string, unknown>
+  if (
+    typeof response.purchaseId !== "string" ||
+    typeof response.packageName !== "string"
+  ) {
+    throw new Error("The discard plant response was invalid.")
+  }
+  notifyAppDataUpdated()
+  return {
+    purchaseId: response.purchaseId,
+    packageName: response.packageName,
+  }
 }
 
 /** Mark neglected plants dead (care overdue past grace). Returns newly dead. */
@@ -1105,6 +1135,50 @@ export async function loadReferralSummary() {
     throw new Error("Referral commissions are not installed yet. Run the latest database migration.")
   }
   return summary
+}
+
+export type ReferralInvitee = {
+  userId: string
+  username: string
+  displayName: string
+  joinedAt: string
+  isDirect: boolean
+  earnedAmount: number
+  claimedAmount: number
+  claimableAmount: number
+}
+
+export async function loadReferralInvitees(): Promise<ReferralInvitee[]> {
+  const { supabase } = await getAuthenticatedUserId()
+  const { data, error } = await supabase.rpc("user_list_referral_invitees")
+  raiseIfError(error)
+  if (!Array.isArray(data)) {
+    throw new Error("Unable to load referred members.")
+  }
+  return data.map((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      throw new Error("Unable to load referred members.")
+    }
+    const row = item as Record<string, unknown>
+    if (
+      typeof row.userId !== "string" ||
+      typeof row.username !== "string" ||
+      typeof row.displayName !== "string" ||
+      typeof row.joinedAt !== "string"
+    ) {
+      throw new Error("Unable to load referred members.")
+    }
+    return {
+      userId: row.userId,
+      username: row.username,
+      displayName: row.displayName,
+      joinedAt: row.joinedAt,
+      isDirect: Boolean(row.isDirect),
+      earnedAmount: Number(row.earnedAmount ?? 0),
+      claimedAmount: Number(row.claimedAmount ?? 0),
+      claimableAmount: Number(row.claimableAmount ?? 0),
+    }
+  })
 }
 
 export async function claimReferralCommission(level: number) {

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import Image from "next/image"
+import Link from "next/link"
 import { toast } from "sonner"
 
 import {
@@ -13,12 +14,20 @@ import { useMemberPlant } from "@/components/user/member-plant-context"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { useSharedResource } from "@/hooks/use-shared-resource"
-import { gardenResource, gardenStatusResource } from "@/lib/member-data-warm"
+import {
+  gardenResource,
+  gardenStatusResource,
+  plantMarketResource,
+  plantResource,
+} from "@/lib/member-data-warm"
+import { buildPlantPackageBoardsFromState } from "@/lib/mock/milestone-plans"
 import { syncCareNotifications } from "@/lib/care-notifications"
 import {
   careStageCopy,
-  getInitialOverlayDelayMs,
+  formatDeathGraceRemaining,
   getPlantCareStage,
+  getPlantDeathGraceUi,
+  isPlantDeadFromNeglect,
   type PlantCareStage,
 } from "@/lib/plant-care"
 import { syncDeadPlantsFromServer } from "@/lib/plant-death-sync"
@@ -26,6 +35,7 @@ import {
   PLANT_EARNINGS_PROGRESS_EVENT,
   accrueHealthyPlantEarnings,
   claimPlantEarnings,
+  discardDeadPlant,
   saveGardenToolStatus,
   type GardenOverlaySchedule,
   type GardenStatus,
@@ -34,6 +44,13 @@ import {
 } from "@/lib/supabase/data"
 
 const CARE_CLEAR_MS = 1_000
+
+function normalizePlantPackageName(name: string) {
+  return name
+    .trim()
+    .replace(/\s+·\s+(?:mature|seed)$/i, "")
+    .toLowerCase()
+}
 
 function getFallbackHealthySeconds(
   purchaseId: string,
@@ -47,14 +64,13 @@ function getFallbackHealthySeconds(
 
   const earningsStartAt =
     purchaseTimestamp + Math.max(0, durationMinutes) * 60_000
-  const firstOverlayAt =
-    purchaseTimestamp + getInitialOverlayDelayMs(purchaseId)
+  // Care clock starts after first claim (stored due). Until then, stay healthy.
   const storedOverlayAt = status?.overlayDueAt
     ? Date.parse(status.overlayDueAt)
     : Number.NaN
   const overlayAt = Number.isFinite(storedOverlayAt)
     ? storedOverlayAt
-    : firstOverlayAt
+    : Number.POSITIVE_INFINITY
   const resolvedTimestamps = [
     status?.prunedAt,
     status?.pesticideAt,
@@ -67,7 +83,7 @@ function getFallbackHealthySeconds(
     : Number.NaN
   const initialHealthySeconds = Math.max(
     0,
-    Math.min(now, firstOverlayAt) -
+    Math.min(now, overlayAt) -
       Math.max(purchaseTimestamp, earningsStartAt),
   ) / 1_000
   const recentHealthySeconds = Number.isFinite(resolvedTimestamp)
@@ -103,6 +119,7 @@ export default function PlantPage() {
   const { plant, error, refresh } = useMemberPlant()
   const history = useSharedResource(gardenResource)
   const gardenStatuses = useSharedResource(gardenStatusResource)
+  const market = useSharedResource(plantMarketResource)
   const thresholdSyncInFlightRef = useRef(false)
   const lastThresholdSyncAtRef = useRef(0)
   const thresholdRetryDelayRef = useRef(1_000)
@@ -121,6 +138,7 @@ export default function PlantPage() {
     purchaseId: string
     stage: Exclude<PlantCareStage, null>
   } | null>(null)
+  const [discardingDeadId, setDiscardingDeadId] = useState<string | null>(null)
 
   useEffect(() => {
     const handleEarningsProgress = (event: Event) => {
@@ -157,7 +175,7 @@ export default function PlantPage() {
   useEffect(() => {
     const syncOverlayTime = () => setOverlayNow(Date.now())
     syncOverlayTime()
-    const timer = window.setInterval(syncOverlayTime, 5_000)
+    const timer = window.setInterval(syncOverlayTime, 1_000)
     return () => window.clearInterval(timer)
   }, [])
 
@@ -170,6 +188,22 @@ export default function PlantPage() {
     )
     return () => window.clearInterval(timer)
   }, [plant])
+
+  useEffect(() => {
+    if (!plant || overlayNow === null) return
+    const statusById = new Map(
+      (gardenStatuses.data ?? []).map((status) => [status.purchaseId, status]),
+    )
+    const neglected = (history.data ?? []).some((purchase) =>
+      isPlantDeadFromNeglect(
+        purchase.id,
+        purchase.purchasedAt,
+        statusById.get(purchase.id),
+        overlayNow,
+      ),
+    )
+    if (neglected) void syncDeadPlantsFromServer()
+  }, [gardenStatuses.data, history.data, overlayNow, plant])
 
   useEffect(() => {
     const now = earningClockNow || Date.now()
@@ -310,19 +344,29 @@ export default function PlantPage() {
     purchasedAt: string
     durationMinutes: number
     completed: boolean
+    dead: boolean
   }
   const purchasesByName = new Map<string, GardenPurchase>()
   const purchases = new Map<string, GardenPurchase>()
   for (const purchase of history.data ?? []) {
+    purchases.set(purchase.id, {
+      ...purchase,
+      dead: purchase.dead ?? false,
+    })
     const normalizedName = purchase.name.trim().toLowerCase()
-    if (!purchasesByName.has(normalizedName)) {
-      purchasesByName.set(normalizedName, purchase)
-      purchases.set(purchase.id, purchase)
+    if (!purchasesByName.has(normalizedName) || purchase.dead !== true) {
+      const existing = purchasesByName.get(normalizedName)
+      if (!existing || existing.dead) {
+        purchasesByName.set(normalizedName, {
+          ...purchase,
+          dead: purchase.dead ?? false,
+        })
+      }
     }
   }
   for (const { purchase } of plant.activeSessions) {
     const normalizedName = purchase.packageName.trim().toLowerCase()
-    if (!purchasesByName.has(normalizedName)) {
+    if (!purchasesByName.has(normalizedName) || purchasesByName.get(normalizedName)?.dead) {
       purchasesByName.set(normalizedName, {
         id: purchase.id,
         name: purchase.packageName,
@@ -330,16 +374,22 @@ export default function PlantPage() {
         purchasedAt: purchase.purchasedAt,
         durationMinutes: purchase.durationMinutes,
         completed: false,
+        dead: false,
       })
       purchases.set(purchase.id, {
-        id: purchase.id, name: purchase.packageName, purchasedAt: purchase.purchasedAt,
-        imageUrl: null, durationMinutes: purchase.durationMinutes, completed: false,
+        id: purchase.id,
+        name: purchase.packageName,
+        purchasedAt: purchase.purchasedAt,
+        imageUrl: null,
+        durationMinutes: purchase.durationMinutes,
+        completed: false,
+        dead: false,
       })
     }
   }
   for (const bubble of plant.bubbles) {
     const normalizedName = bubble.label.trim().toLowerCase()
-    if (!purchasesByName.has(normalizedName)) {
+    if (!purchasesByName.has(normalizedName) || purchasesByName.get(normalizedName)?.dead) {
       purchasesByName.set(normalizedName, {
         id: bubble.purchaseId,
         name: bubble.label,
@@ -347,13 +397,30 @@ export default function PlantPage() {
         durationMinutes: 0,
         imageUrl: null,
         completed: false,
+        dead: false,
       })
       purchases.set(bubble.purchaseId, {
-        id: bubble.purchaseId, name: bubble.label, purchasedAt: "",
-        imageUrl: null, durationMinutes: 0, completed: false,
+        id: bubble.purchaseId,
+        name: bubble.label,
+        purchasedAt: "",
+        imageUrl: null,
+        durationMinutes: 0,
+        completed: false,
+        dead: false,
       })
     }
   }
+
+  const listedPackageNames = new Set(
+    market.data
+      ? buildPlantPackageBoardsFromState({
+          species: market.data.state.species,
+          templates: market.data.state.packages,
+        }).boards
+          .filter((board) => board.pkg != null)
+          .map((board) => normalizePlantPackageName(board.species.name))
+      : [],
+  )
 
   const canonicalBubbles = plant.bubbles.flatMap((bubble) => {
     const canonical = purchasesByName.get(bubble.label.trim().toLowerCase())
@@ -363,9 +430,26 @@ export default function PlantPage() {
       purchaseId: canonical.id,
     }]
   })
-  const plants = [...purchases.values()].sort((a, b) =>
-    a.purchasedAt.localeCompare(b.purchasedAt) || a.id.localeCompare(b.id),
+  const livingNames = new Set(
+    [...purchases.values()]
+      .filter((purchase) => !purchase.dead)
+      .map((purchase) => normalizePlantPackageName(purchase.name)),
   )
+  const plants = [...purchases.values()]
+    .filter((purchase) =>
+      !market.data
+        ? true
+        : listedPackageNames.has(normalizePlantPackageName(purchase.name)),
+    )
+    // After rebuy, hide the sealed dead copy — living plant takes over.
+    .filter(
+      (purchase) =>
+        !purchase.dead ||
+        !livingNames.has(normalizePlantPackageName(purchase.name)),
+    )
+    .sort((a, b) =>
+      a.purchasedAt.localeCompare(b.purchasedAt) || a.id.localeCompare(b.id),
+    )
   const gardenStatusByPurchase = new Map(
     (gardenStatuses.data ?? []).map((status) => [status.purchaseId, status]),
   )
@@ -511,6 +595,13 @@ export default function PlantPage() {
 
   async function applyGardenTool(id: string, tool: GardenToolSelection) {
     if (clearingCare) return true
+    const deathUi = getPlantDeathGraceUi(
+      id,
+      purchases.get(id)?.purchasedAt ?? "",
+      gardenStatusByPurchase.get(id),
+      overlayNow ?? Date.now(),
+    )
+    if (deathUi?.graceExpired) return true
     const purchase = purchases.get(id)
     const stage = purchase
       ? getPlantCareStage(
@@ -611,9 +702,30 @@ export default function PlantPage() {
   const isClearingFocused =
     Boolean(focusedPurchase) &&
     clearingCare?.purchaseId === focusedPurchase?.id
+  const careTimingNow = overlayNow ?? (earningClockNow || Date.now())
+  const focusedGardenStatus = focusedPurchase
+    ? gardenStatusByPurchase.get(focusedPurchase.id)
+    : undefined
+  const focusedDeathGrace = (() => {
+    if (!focusedPurchase) return null
+    const fromDue = getPlantDeathGraceUi(
+      focusedPurchase.id,
+      focusedPurchase.purchasedAt,
+      focusedGardenStatus,
+      careTimingNow,
+    )
+    if (fromDue) return fromDue
+    return null
+  })()
+  const plantSealedDead =
+    Boolean(focusedPurchase?.dead) ||
+    Boolean(focusedDeathGrace?.graceExpired)
 
   return (
     <UserPageFrame
+      gap="none"
+      withBottomNav={false}
+      bodyClassName="!gap-0 !px-0 !pt-0 !pb-0 min-h-0 flex-1 flex-col h-full"
       header={
         <UserPageHeader
           hideAvatar
@@ -621,6 +733,8 @@ export default function PlantPage() {
           transparent={false}
           showBottomRule={false}
           className="!py-0"
+          backHref="/user/home"
+          backLabel="Home"
           brand={
             <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
               My Plant
@@ -629,28 +743,57 @@ export default function PlantPage() {
         />
       }
     >
-      <div className="mx-auto w-full max-w-lg space-y-0">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-lg flex-1 flex-col">
         {!focusedPurchase ? (
           <section
             aria-label="Garden status"
-            className="bg-slate-800/70 px-4 py-6 text-center"
+            className="relative flex flex-1 flex-col items-center justify-center overflow-hidden bg-slate-800/70 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-10 text-center"
           >
-            <p className="text-base font-semibold text-slate-100">
-              No plants yet
-            </p>
-            <p className="mt-2 text-sm text-slate-300">
-              Buy Seeds on Packages to start a plant here.
-            </p>
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_35%,rgba(163,230,53,0.14),transparent_55%)]"
+            />
+            <div className="relative z-10 flex w-full max-w-sm flex-col items-center">
+              <div className="relative mb-6 flex h-44 w-full items-end justify-center">
+                <Image
+                  src="/plants/Punla.png"
+                  alt=""
+                  width={220}
+                  height={220}
+                  className="h-full w-auto max-w-[70%] object-contain drop-shadow-[0_12px_28px_rgba(0,0,0,0.35)]"
+                  priority
+                />
+              </div>
+              <h2 className="font-brand text-3xl font-bold tracking-tight text-slate-50">
+                Your garden is empty
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                Plant a seed to start growing. Care for it here and watch it
+                earn.
+              </p>
+              <Link
+                href="/user/package"
+                className="mt-6 flex h-12 w-full items-center justify-center bg-lime-400 px-4 text-base font-bold tracking-wide text-slate-950 transition-colors hover:bg-lime-300"
+              >
+                Plant a seed
+              </Link>
+            </div>
           </section>
         ) : null}
 
         {focusedPurchase ? (
           <section
             aria-label={focusedPurchase.name}
-            className="overflow-visible bg-slate-800/70"
+            className="flex min-h-0 flex-1 flex-col overflow-visible bg-slate-800/70"
           >
-            <div className="relative flex h-[36rem] shrink-0 flex-col items-center justify-end gap-4 px-4 pt-12 pb-5 sm:h-[40rem]">
-              {showEarningsTimer ? (
+            <div
+              className={`relative flex min-h-0 flex-1 flex-col items-center justify-end gap-3 px-4 pt-12 ${
+                plants.length > 1
+                  ? "pb-4"
+                  : "pb-[max(1rem,env(safe-area-inset-bottom))]"
+              }`}
+            >
+              {showEarningsTimer && !plantSealedDead ? (
                 <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
                   <div
                     role="status"
@@ -680,21 +823,23 @@ export default function PlantPage() {
                       </span>
                     </span>
                   </div>
-                  {!focusedTimerHealthyVisual && !focusedIsGrowing ? (
-                    <p
-                      role="status"
-                      className="relative max-w-[8.5rem] bg-slate-950 px-2.5 py-1.5 text-xs font-semibold leading-snug text-lime-300 shadow-md"
-                    >
-                      <span
-                        className="absolute top-1/2 -left-1.5 size-0 -translate-y-1/2 border-y-[6px] border-r-[6px] border-y-transparent border-r-slate-950"
-                        aria-hidden
-                      />
-                      Plant needs attention
-                    </p>
-                  ) : null}
+                  <p
+                    role="status"
+                    className="relative max-w-[9.5rem] bg-slate-950 px-2.5 py-1.5 text-xs font-semibold leading-snug text-lime-300 shadow-md"
+                  >
+                    <span
+                      className="absolute top-1/2 -left-1.5 size-0 -translate-y-1/2 border-y-[6px] border-r-[6px] border-y-transparent border-r-slate-950"
+                      aria-hidden
+                    />
+                    {focusedIsGrowing
+                      ? "Growing — claim when ready"
+                      : focusedTimerHealthyVisual
+                        ? "Next ₱1 when this hits 00:00"
+                        : "Paused — care for the plant"}
+                  </p>
                 </div>
               ) : null}
-              {primaryCare && primaryCareCopy ? (
+              {primaryCare && primaryCareCopy && !plantSealedDead ? (
                 <div
                   className={`absolute top-3 right-3 z-20 flex w-max max-w-[9.5rem] flex-col items-end gap-1 ${
                     isClearingFocused ? "care-tool-clear" : ""
@@ -724,32 +869,46 @@ export default function PlantPage() {
                   </button>
                 </div>
               ) : null}
-              <div className="relative mt-auto flex h-72 w-full max-w-[90%] items-end justify-center sm:h-80">
+              <div className="relative mt-auto flex min-h-[12rem] w-full max-w-[90%] flex-1 items-end justify-center">
                 <div className="relative flex h-full w-full items-end justify-center">
-                  <PlantMatureImage
-                    species={{
-                      name: focusedPurchase.name,
-                      skin:
-                        plant.species.find(
-                          ({ name }) => name === focusedPurchase.name,
-                        )?.skin ?? "Sprout",
-                      imageUrl:
-                        focusedPurchase.imageUrl ||
-                        plant.species.find(
-                          ({ name }) => name === focusedPurchase.name,
-                        )?.imageUrl ||
-                        undefined,
-                    }}
-                    sizes="320px"
-                    className={
-                      focusedCareStage === "watering" && isClearingFocused
-                        ? "care-plant-recover h-full w-auto max-w-full translate-y-4"
-                        : focusedCareStage === "watering"
-                          ? "plant-needs-water relative z-0 h-full w-auto max-w-full translate-y-4"
-                          : "h-full w-auto max-w-full translate-y-4"
-                    }
-                  />
-                  {primaryClaim ? (
+                  <div className="relative h-full w-auto max-w-full translate-y-4">
+                    <PlantMatureImage
+                      species={{
+                        name: focusedPurchase.name,
+                        skin:
+                          plant.species.find(
+                            ({ name }) => name === focusedPurchase.name,
+                          )?.skin ?? "Sprout",
+                        imageUrl:
+                          focusedPurchase.imageUrl ||
+                          plant.species.find(
+                            ({ name }) => name === focusedPurchase.name,
+                          )?.imageUrl ||
+                          undefined,
+                      }}
+                      sizes="320px"
+                      className={
+                        plantSealedDead
+                          ? "plant-dead-wilt h-full w-auto max-w-full"
+                          : focusedCareStage === "watering" && isClearingFocused
+                            ? "care-plant-recover h-full w-auto max-w-full"
+                            : focusedCareStage === "watering"
+                              ? "plant-needs-water relative z-0 h-full w-auto max-w-full"
+                              : "h-full w-auto max-w-full"
+                      }
+                    />
+                    {plantSealedDead ? (
+                      <div
+                        className="plant-dead-stamp"
+                        role="status"
+                        aria-label="Plant marked dead"
+                      >
+                        <span>DEAD</span>
+                        <span>Sealed</span>
+                      </div>
+                    ) : null}
+                  </div>
+                  {primaryClaim && !plantSealedDead ? (
                     <ClaimBubblesLayer
                       bubbles={[
                         {
@@ -773,7 +932,7 @@ export default function PlantPage() {
                     />
                   ) : null}
                 </div>
-                {focusedCareStage === null && !isClearingFocused ? (
+                {focusedCareStage === null && !isClearingFocused && !plantSealedDead ? (
                   <div className="plant-twinkles" aria-hidden>
                     <span />
                     <span />
@@ -785,7 +944,7 @@ export default function PlantPage() {
                     <span />
                   </div>
                 ) : null}
-                {focusedCareStage === "watering" && !isClearingFocused ? (
+                {focusedCareStage === "watering" && !isClearingFocused && !plantSealedDead ? (
                   <Image
                     src="/garden/dry-leaves.png"
                     alt=""
@@ -796,7 +955,7 @@ export default function PlantPage() {
                     aria-hidden
                   />
                 ) : null}
-                {focusedCareStage === "watering" && isClearingFocused ? (
+                {focusedCareStage === "watering" && isClearingFocused && !plantSealedDead ? (
                   <div className="care-clear-mist absolute inset-0 translate-y-4" aria-hidden>
                     <span style={{ left: "28%", animationDelay: "0ms" }} />
                     <span style={{ left: "40%", animationDelay: "80ms" }} />
@@ -806,7 +965,7 @@ export default function PlantPage() {
                     <span style={{ left: "58%", animationDelay: "180ms" }} />
                   </div>
                 ) : null}
-                {focusedCareStage === "pruning" ? (
+                {focusedCareStage === "pruning" && !plantSealedDead ? (
                   <Image
                     src="/garden/plant-overlay.png"
                     alt=""
@@ -818,7 +977,7 @@ export default function PlantPage() {
                     }`}
                   />
                 ) : null}
-                {focusedCareStage === "pesticide" ? (
+                {focusedCareStage === "pesticide" && !plantSealedDead ? (
                   <div
                     className="pointer-events-none absolute inset-0 translate-y-4"
                     aria-hidden
@@ -910,39 +1069,112 @@ export default function PlantPage() {
                   </div>
                 ) : null}
               </div>
-              <div className="w-full text-center">
+              <div className="w-full space-y-3 text-center">
                 <h2 className="font-brand text-3xl font-bold leading-none tracking-tight text-slate-50">
                   {focusedPurchase.name}
                 </h2>
+                {plantSealedDead ? (
+                  <div className="mx-auto w-full max-w-sm space-y-2.5 rounded-lg bg-white px-3 py-3 text-slate-950 shadow-md">
+                    <p className="text-sm font-medium leading-snug text-slate-700">
+                      This plant died. Remove it so you can plant again.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={discardingDeadId === focusedPurchase.id}
+                      onClick={() => {
+                        const purchaseId = focusedPurchase.id
+                        const packageName = focusedPurchase.name
+                        void (async () => {
+                          setDiscardingDeadId(purchaseId)
+                          try {
+                            await syncDeadPlantsFromServer()
+                            await discardDeadPlant(purchaseId)
+                            await Promise.allSettled([
+                              gardenResource.refresh({ force: true }),
+                              plantMarketResource.refresh({ force: true }),
+                              plantResource.refresh({ force: true }),
+                              history.refresh({ force: true }),
+                            ])
+                            toast.success(`"${packageName}" removed`, {
+                              description: "You can plant it again anytime.",
+                            })
+                            setFocusIndex(0)
+                          } catch (error) {
+                            toast.error("Could not remove this plant", {
+                              description:
+                                error instanceof Error
+                                  ? error.message
+                                  : "Please try again.",
+                            })
+                          } finally {
+                            setDiscardingDeadId(null)
+                          }
+                        })()
+                      }}
+                      className="h-11 w-full bg-rose-600 px-4 text-base font-bold text-white transition-colors hover:bg-rose-500 disabled:cursor-not-allowed disabled:bg-rose-600/50 disabled:text-white/80"
+                    >
+                      {discardingDeadId === focusedPurchase.id
+                        ? "Removing…"
+                        : "Remove"}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             </div>
+            {focusedDeathGrace && !focusedDeathGrace.graceExpired ? (
+              <div className="mt-auto shrink-0 border-t border-rose-500/40 bg-slate-950/90 px-4 py-5">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <span className="text-sm font-bold text-rose-300">
+                    Care overdue — plant dying
+                  </span>
+                  <span className="font-mono text-lg font-bold tabular-nums text-white">
+                    {formatDeathGraceRemaining(focusedDeathGrace.remainingMs)}
+                  </span>
+                </div>
+                <div className="h-4 w-full overflow-hidden rounded-full bg-slate-700 ring-1 ring-slate-600">
+                  <div
+                    role="progressbar"
+                    aria-label="Time before plant dies from missed care"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(focusedDeathGrace.urgencyPercent)}
+                    className="h-full rounded-full bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 transition-[width] duration-1000 ease-linear"
+                    style={{ width: `${focusedDeathGrace.urgencyPercent}%` }}
+                  />
+                </div>
+                <p className="mt-3 text-center text-sm leading-snug text-slate-300">
+                  {formatDeathGraceRemaining(focusedDeathGrace.remainingMs)} to
+                  save this plant
+                </p>
+              </div>
+            ) : null}
           </section>
         ) : null}
 
         {plants.length > 1 ? (
           <nav
             aria-label="Choose plant"
-            className="bg-slate-800 p-3"
+            className="mt-auto shrink-0 bg-slate-800 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
           >
-            <p className="mb-2 text-center text-sm font-semibold text-slate-200">
-              Plant {activeFocusIndex + 1} of {plants.length}
-            </p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="flex w-full items-center gap-2">
               <button
                 type="button"
                 disabled={activeFocusIndex <= 0}
                 onClick={() => showPlant(activeFocusIndex - 1)}
-                className="min-h-14 bg-black px-3 text-base font-semibold text-white transition-colors hover:bg-black disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                className="h-9 min-w-0 flex-1 bg-black px-2 text-sm font-semibold text-white transition-colors hover:bg-black disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
               >
-                Previous plant
+                Previous
               </button>
+              <p className="shrink-0 px-1 text-center text-xs font-semibold tabular-nums text-slate-300">
+                {activeFocusIndex + 1} / {plants.length}
+              </p>
               <button
                 type="button"
                 disabled={activeFocusIndex >= plants.length - 1}
                 onClick={() => showPlant(activeFocusIndex + 1)}
-                className="min-h-14 bg-lime-400 px-3 text-base font-semibold text-slate-950 transition-colors hover:bg-lime-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                className="h-9 min-w-0 flex-1 bg-lime-400 px-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-lime-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
               >
-                Next plant
+                Next
               </button>
             </div>
           </nav>

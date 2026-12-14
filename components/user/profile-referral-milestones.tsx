@@ -130,7 +130,7 @@ export function ProfileReferralMilestones() {
   return (
     <section
       aria-label="Refer friends"
-      className="overflow-hidden rounded-2xl bg-slate-800/70 ring-1 ring-slate-700/60"
+      className="overflow-hidden bg-slate-800/70 ring-1 ring-slate-700/60"
     >
       <div className="flex min-h-16 min-w-0 items-center gap-3 border-b border-slate-700/50 px-3.5 py-3.5">
         <Link href="/user/referral" className="min-w-0 flex-1">
@@ -198,13 +198,13 @@ export function ProfileReferralMilestones() {
             return (
               <tr
                 key={level.level}
-                className={cn(isHighlighted ? "bg-lime-400/10" : null)}
+                className={cn(isHighlighted ? "bg-lime-400/15" : null)}
               >
                 <td
                   className={cn(
                     "px-3.5 py-2.5",
                     isHighlighted
-                      ? "font-semibold text-lime-100"
+                      ? "font-semibold text-lime-300"
                       : amount > 0
                         ? "font-semibold text-slate-50"
                         : "text-slate-400",
@@ -215,7 +215,9 @@ export function ProfileReferralMilestones() {
                 <td
                   className={cn(
                     "px-3.5 py-2.5 tabular-nums",
-                    isHighlighted ? "text-lime-100" : "text-slate-400",
+                    isHighlighted
+                      ? "font-medium text-lime-300"
+                      : "text-slate-400",
                   )}
                 >
                   {level.rate}%
@@ -227,7 +229,7 @@ export function ProfileReferralMilestones() {
                       disabled={claimingLevel !== null}
                       onClick={() => onClaimLevel(level.level)}
                       aria-label={`Claim ${pesoFormatter.format(level.claimableAmount)} for level ${level.level}`}
-                      className="inline-flex items-center justify-end gap-1.5 rounded-md bg-lime-400 px-2.5 py-1 text-sm font-semibold text-slate-950 tabular-nums transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="inline-flex items-center justify-end gap-1.5 bg-lime-400 px-2.5 py-1 text-sm font-semibold text-slate-950 tabular-nums transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {claimingLevel === level.level ? (
                         <LoaderCircle
@@ -241,7 +243,11 @@ export function ProfileReferralMilestones() {
                     <span
                       className={cn(
                         "tabular-nums",
-                        amount > 0 ? "text-slate-100" : "text-slate-500",
+                        isHighlighted
+                          ? "font-semibold text-lime-300"
+                          : amount > 0
+                            ? "text-slate-100"
+                            : "text-slate-500",
                       )}
                     >
                       {pesoFormatter.format(amount)}

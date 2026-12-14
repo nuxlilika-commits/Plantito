@@ -1,0 +1,88 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useState } from "react"
+
+import { useSharedResource } from "@/hooks/use-shared-resource"
+import { useWalletState } from "@/hooks/use-wallet-state"
+import {
+  buildMemberNotifications,
+  loadReadNotificationIds,
+  markNotificationIdsRead,
+  MEMBER_NOTIFICATIONS_READ_EVENT,
+} from "@/lib/member-notifications"
+import {
+  gardenResource,
+  gardenStatusResource,
+} from "@/lib/member-data-warm"
+
+/** Wallet + garden notification feed for the bell popup and inbox page. */
+export function useMemberNotifications() {
+  const { wallet, loading: walletLoading, error: walletError } = useWalletState()
+  const {
+    data: purchases,
+    loading: gardenLoading,
+    error: gardenError,
+  } = useSharedResource(gardenResource)
+  const {
+    data: statuses,
+    loading: statusLoading,
+    error: statusError,
+  } = useSharedResource(gardenStatusResource)
+  const [now, setNow] = useState<number | null>(null)
+  const [readIds, setReadIds] = useState<Set<string>>(() => new Set())
+
+  useEffect(() => {
+    const tick = () => setNow(Date.now())
+    tick()
+    const timer = window.setInterval(tick, 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    const sync = () => setReadIds(loadReadNotificationIds())
+    sync()
+    window.addEventListener(MEMBER_NOTIFICATIONS_READ_EVENT, sync)
+    window.addEventListener("storage", sync)
+    return () => {
+      window.removeEventListener(MEMBER_NOTIFICATIONS_READ_EVENT, sync)
+      window.removeEventListener("storage", sync)
+    }
+  }, [])
+
+  const items = useMemo(
+    () =>
+      buildMemberNotifications({
+        transactions: wallet?.transactions ?? [],
+        purchases: purchases ?? [],
+        statuses: statuses ?? [],
+        now: now ?? undefined,
+      }),
+    [wallet?.transactions, purchases, statuses, now],
+  )
+
+  const unreadIds = useMemo(() => {
+    const unread = new Set<string>()
+    for (const item of items) {
+      if (!readIds.has(item.id)) unread.add(item.id)
+    }
+    return unread
+  }, [items, readIds])
+
+  const markAllAsRead = useCallback(() => {
+    setReadIds((current) =>
+      markNotificationIdsRead(
+        current,
+        items.map((item) => item.id),
+      ),
+    )
+  }, [items])
+
+  return {
+    items,
+    unreadIds,
+    unreadCount: unreadIds.size,
+    markAllAsRead,
+    loading: walletLoading || gardenLoading || statusLoading,
+    error: walletError || gardenError || statusError,
+  }
+}

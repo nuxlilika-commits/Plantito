@@ -25,7 +25,12 @@ import {
 import { buildPlantPackageBoardsFromState } from "@/lib/mock/milestone-plans"
 import { expirePackageNotes } from "@/lib/mock/packages"
 import { formatCountdown } from "@/lib/mock/plant"
-import { careStageCopy, getPlantCareStage } from "@/lib/plant-care"
+import {
+  careStageCopy,
+  getPlantCareStage,
+  isPlantDeadFromNeglect,
+} from "@/lib/plant-care"
+import { syncDeadPlantsFromServer } from "@/lib/plant-death-sync"
 
 const pesoCompactFormatter = new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -100,7 +105,10 @@ export default function UserHomePage() {
         imageUrl: string | null
       }
     >()
+    // Dead/sealed plants stay in garden API for My Plant, but must not
+    // appear in home care — same rule as Packages (living only).
     for (const purchase of ownedPlants ?? []) {
+      if (purchase.dead) continue
       const key = purchase.name.trim().toLowerCase()
       if (!byName.has(key)) {
         byName.set(key, {
@@ -122,10 +130,23 @@ export default function UserHomePage() {
     const species = plant?.species ?? []
     return gardenPlants
       .map((purchase) => {
+        const status = statusesByPurchase.get(purchase.id)
+        // Match My Plant: once death grace expires, care tools are gone
+        // (sealed) — do not list as "Needs water" etc.
+        if (
+          isPlantDeadFromNeglect(
+            purchase.id,
+            purchase.purchasedAt,
+            status,
+            overlayNow,
+          )
+        ) {
+          return null
+        }
         const stage = getPlantCareStage(
           purchase.id,
           purchase.purchasedAt,
-          statusesByPurchase.get(purchase.id),
+          status,
           overlayNow,
         )
         if (!stage) return null
@@ -141,6 +162,25 @@ export default function UserHomePage() {
       })
       .filter((item): item is NonNullable<typeof item> => item != null)
   }, [gardenPlants, gardenStatuses, overlayNow, plant?.species])
+
+  // Same death sync as My Plant so sealed plants flip to `dead` and drop off.
+  useEffect(() => {
+    if (overlayNow === null || !ownedPlants?.length) return
+    const statusById = new Map(
+      (gardenStatuses ?? []).map((status) => [status.purchaseId, status]),
+    )
+    const neglected = ownedPlants.some(
+      (purchase) =>
+        !purchase.dead &&
+        isPlantDeadFromNeglect(
+          purchase.id,
+          purchase.purchasedAt,
+          statusById.get(purchase.id),
+          overlayNow,
+        ),
+    )
+    if (neglected) void syncDeadPlantsFromServer()
+  }, [gardenStatuses, ownedPlants, overlayNow])
   const homeSubtitle = plantError
     ? "Garden updates are temporarily unavailable."
     : !plant
@@ -216,9 +256,66 @@ export default function UserHomePage() {
         </p>
       </section>
 
-      <DailyCheckInCard variant="simple" />
+      <section
+        aria-label="Portfolio and referral"
+        className="min-w-0 shrink-0 overflow-hidden bg-slate-800/80"
+      >
+        <div className="grid grid-cols-2 items-stretch">
+          {walletLoading ? (
+            <p
+              className="col-span-2 px-3 py-3 text-sm text-slate-500"
+              role="status"
+            >
+              Loading…
+            </p>
+          ) : walletError || !wallet ? (
+            <p
+              className="col-span-2 px-3 py-3 text-sm text-rose-300"
+              role="alert"
+            >
+              Could not load.
+            </p>
+          ) : (
+            <>
+              <Link
+                href="/user/transaction"
+                className="flex min-h-16 min-w-0 flex-col justify-center px-3 py-3.5 transition-colors hover:bg-slate-800"
+              >
+                <p className="text-xs font-semibold text-slate-400">
+                  Invested
+                </p>
+                <p
+                  className="mt-1.5 truncate text-lg font-semibold leading-none tabular-nums text-slate-50"
+                  title={pesoWholeFormatter.format(portfolioTotals.invested)}
+                >
+                  {pesoCompactFormatter.format(portfolioTotals.invested)}
+                </p>
+              </Link>
+              <Link
+                href="/user/wallet"
+                className="flex min-h-16 min-w-0 flex-col justify-center border-l border-slate-700/60 px-3 py-3.5 transition-colors hover:bg-slate-800"
+              >
+                <p className="text-xs font-semibold text-slate-400">
+                  Earnings
+                </p>
+                <p
+                  className="mt-1.5 truncate text-lg font-semibold leading-none tabular-nums text-lime-300"
+                  title={pesoWholeFormatter.format(portfolioTotals.earnings)}
+                >
+                  {pesoCompactFormatter.format(portfolioTotals.earnings)}
+                </p>
+              </Link>
+            </>
+          )}
+        </div>
+        <div className="border-t border-slate-700/60">
+          <HomeReferralCard />
+        </div>
+      </section>
 
       <HomePromoCarousel boards={promoBoards} />
+
+      <DailyCheckInCard variant="simple" />
 
       {!plantError && (claimableCount > 0 || primarySession) ? (
         <section aria-label="Active plan">
@@ -286,62 +383,6 @@ export default function UserHomePage() {
           ) : null}
         </section>
       ) : null}
-
-      <section
-        aria-label="Portfolio"
-        className="grid min-w-0 shrink-0 grid-cols-2 items-stretch overflow-hidden bg-slate-800/80"
-      >
-        {walletLoading ? (
-          <p
-            className="col-span-2 px-3 py-3 text-sm text-slate-500"
-            role="status"
-          >
-            Loading…
-          </p>
-        ) : walletError || !wallet ? (
-          <p className="col-span-2 px-3 py-3 text-sm text-rose-300" role="alert">
-            Could not load.
-          </p>
-        ) : (
-          <>
-            <Link
-              href="/user/transaction"
-              className="flex min-h-16 min-w-0 flex-col justify-center px-3 py-3.5 transition-colors hover:bg-slate-800"
-            >
-              <p className="text-xs font-semibold text-slate-400">
-                Invested
-              </p>
-              <p
-                className="mt-1.5 truncate text-lg font-semibold leading-none tabular-nums text-slate-50"
-                title={pesoWholeFormatter.format(portfolioTotals.invested)}
-              >
-                {pesoCompactFormatter.format(portfolioTotals.invested)}
-              </p>
-            </Link>
-            <Link
-              href="/user/wallet"
-              className="flex min-h-16 min-w-0 flex-col justify-center border-l border-slate-700/60 px-3 py-3.5 transition-colors hover:bg-slate-800"
-            >
-              <p className="text-xs font-semibold text-slate-400">
-                Earnings
-              </p>
-              <p
-                className="mt-1.5 truncate text-lg font-semibold leading-none tabular-nums text-lime-300"
-                title={pesoWholeFormatter.format(portfolioTotals.earnings)}
-              >
-                {pesoCompactFormatter.format(portfolioTotals.earnings)}
-              </p>
-            </Link>
-          </>
-        )}
-      </section>
-
-      <section
-        aria-label="Refer friends"
-        className="min-w-0 shrink-0 bg-slate-800/80"
-      >
-        <HomeReferralCard />
-      </section>
 
       <section aria-label="Garden care" className="space-y-2">
         <div className="flex items-center justify-between gap-2">

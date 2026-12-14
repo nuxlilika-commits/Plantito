@@ -1038,3 +1038,68 @@ body.payment-reorder-dragging * {
     filter 180ms ease-in !important;
 }
 
+.plant-dead-wilt {
+  filter: grayscale(1) saturate(0.15) brightness(0.55) contrast(1.05);
+}
+
+@keyframes plant-dead-stamp-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(-18deg) scale(1.45);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(-18deg) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(-18deg) scale(1);
+  }
+}
+
+.plant-dead-stamp {
+  pointer-events: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 30;
+  display: flex;
+  width: min(15rem, 92%);
+  height: auto;
+  aspect-ratio: 1;
+  margin: 0;
+  transform: translate(-50%, -50%) rotate(-18deg);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 0.55rem double #9f1239;
+  background:
+    radial-gradient(circle at 35% 30%, rgba(254, 226, 226, 0.22), transparent 55%),
+    rgba(69, 10, 10, 0.5);
+  box-shadow:
+    0 0 0 5px rgba(159, 18, 57, 0.4),
+    0 14px 32px rgba(0, 0, 0, 0.5);
+  color: #fecaca;
+  animation: plant-dead-stamp-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.plant-dead-stamp span:first-child {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 2.35rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  line-height: 1;
+  text-indent: 0.22em;
+}
+
+.plant-dead-stamp span:last-child {
+  margin-top: 0.55rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  text-transform: uppercase;
+  color: #fda4af;
+}
+

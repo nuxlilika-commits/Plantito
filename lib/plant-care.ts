@@ -1,10 +1,10 @@
 import type { GardenStatus } from "@/lib/supabase/data"
 
-/** Inclusive bounds for overlay delay after purchase / last care action. */
-export const OVERLAY_DELAY_MIN_MS = 30 * 60 * 1000
-export const OVERLAY_DELAY_MAX_MS = 90 * 60 * 1000
-/** After care is due, how long the user has before the plant dies. */
-export const CARE_DEATH_GRACE_MS = 60 * 1000 // TODO: raise after death flow is verified
+/** Hours after care clock starts until the next care task appears. */
+export const OVERLAY_DELAY_MIN_MS = 10 * 60 * 60 * 1000
+export const OVERLAY_DELAY_MAX_MS = 10 * 60 * 60 * 1000
+/** After care appears (overdue), user has this long before the plant dies. */
+export const CARE_DEATH_GRACE_MS = 60 * 60 * 1000
 
 const OVERLAY_DELAY_MIN_SECONDS = OVERLAY_DELAY_MIN_MS / 1000
 const OVERLAY_DELAY_SPAN_SECONDS =
@@ -31,7 +31,7 @@ export function getInitialOverlayKind(purchaseId: string) {
   return OVERLAY_KINDS[hashPurchaseId(purchaseId) % OVERLAY_KINDS.length]
 }
 
-/** Deterministic first-overlay delay (30–90 min) matching DB `plant_overlay_delay_seconds`. */
+/** Deterministic first-overlay delay matching DB `plant_overlay_delay_seconds` (10h). */
 export function getInitialOverlayDelayMs(purchaseId: string) {
   const delaySeconds =
     OVERLAY_DELAY_MIN_SECONDS +
@@ -39,20 +39,20 @@ export function getInitialOverlayDelayMs(purchaseId: string) {
   return delaySeconds * 1000
 }
 
-/** Absolute due time for the next care overlay, or null if purchase time is invalid. */
+/**
+ * Absolute due time for the next care overlay.
+ * Care clock starts only after first earnings claim (stored overlay_due_at).
+ * No purchase-time fallback — null means care has not started yet.
+ */
 export function getOverlayDueAtMs(
-  purchaseId: string,
-  purchasedAt: string,
+  _purchaseId: string,
+  _purchasedAt: string,
   status: GardenStatus | undefined,
 ): number | null {
-  const purchaseTimestamp = Date.parse(purchasedAt)
-  if (!Number.isFinite(purchaseTimestamp)) return null
-
   const storedDueAt = status?.overlayDueAt
     ? Date.parse(status.overlayDueAt)
     : Number.NaN
-  if (Number.isFinite(storedDueAt)) return storedDueAt
-  return purchaseTimestamp + getInitialOverlayDelayMs(purchaseId)
+  return Number.isFinite(storedDueAt) ? storedDueAt : null
 }
 
 export function resolveOverlayKind(
@@ -84,6 +84,45 @@ export function isPlantDeadFromNeglect(
   const overlayDueAt = getOverlayDueAtMs(purchaseId, purchasedAt, status)
   if (overlayDueAt === null) return false
   return now >= overlayDueAt + CARE_DEATH_GRACE_MS
+}
+
+export type PlantDeathGraceUi = {
+  remainingMs: number
+  /** 0 = care just became due, 100 = grace exhausted (plant eligible to die) */
+  urgencyPercent: number
+  graceExpired: boolean
+}
+
+/** UI while care is overdue (matches when the care tool is shown). */
+export function getPlantDeathGraceUi(
+  purchaseId: string,
+  purchasedAt: string,
+  status: GardenStatus | undefined,
+  now: number,
+): PlantDeathGraceUi | null {
+  const overlayDueAt = getOverlayDueAtMs(purchaseId, purchasedAt, status)
+  if (overlayDueAt === null || now < overlayDueAt) return null
+  const deathAt = overlayDueAt + CARE_DEATH_GRACE_MS
+  if (now >= deathAt) {
+    return { remainingMs: 0, urgencyPercent: 100, graceExpired: true }
+  }
+  const remainingMs = deathAt - now
+  const elapsed = now - overlayDueAt
+  const urgencyPercent = Math.min(
+    100,
+    Math.max(0, (elapsed / CARE_DEATH_GRACE_MS) * 100),
+  )
+  return { remainingMs, urgencyPercent, graceExpired: false }
+}
+
+export function formatDeathGraceRemaining(remainingMs: number) {
+  const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1_000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  if (minutes > 0) {
+    return `${minutes}:${String(seconds).padStart(2, "0")}`
+  }
+  return `${seconds}s`
 }
 
 export function careStageCopy(stage: Exclude<PlantCareStage, null>) {

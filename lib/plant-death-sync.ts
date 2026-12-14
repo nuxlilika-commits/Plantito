@@ -13,6 +13,7 @@ import {
 } from "@/lib/supabase/data"
 
 const toastedDeathIds = new Set<string>()
+let resolveDeathErrorShown = false
 
 async function refreshMemberCachesAfterDeath() {
   await Promise.allSettled([
@@ -49,8 +50,12 @@ export async function syncDeadPlantsFromServer(): Promise<void> {
     const dead = await resolveDeadPlants()
     await applyDeadPlantNotices(dead)
   } catch (error) {
-    if (process.env.NODE_ENV !== "production") {
-      console.warn("[plant-death] resolve failed", error)
+    if (!resolveDeathErrorShown) {
+      resolveDeathErrorShown = true
+      toast.error("Could not check plant health", {
+        description:
+          error instanceof Error ? error.message : "Please try again soon.",
+      })
     }
   }
 }
