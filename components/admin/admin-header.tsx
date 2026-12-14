@@ -24,6 +24,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useSidebar } from "@/components/ui/sidebar"
+import {
+  notifyAdminQueueAlert,
+  prepareAdminQueueNotifications,
+} from "@/lib/admin-queue-notifications"
 
 function AdminSidebarCollapseTrigger() {
   const { state, toggleSidebar } = useSidebar()
@@ -70,7 +74,12 @@ export function AdminHeader({ pageLabel }: { pageLabel: string }) {
     withdrawalAudio.current.preload = "auto"
   }, [])
 
+  useEffect(() => {
+    void prepareAdminQueueNotifications()
+  }, [])
+
   const unlockSound = useCallback(() => {
+    void prepareAdminQueueNotifications()
     const audios = [depositAudio.current, withdrawalAudio.current]
     audios.forEach((audio) => {
       if (!audio) return
@@ -109,21 +118,27 @@ export function AdminHeader({ pageLabel }: { pageLabel: string }) {
   useEffect(() => {
     if (previousDepositCount.current === null) {
       previousDepositCount.current = pendingDepositCount
-    } else if (
-      pendingDepositCount > previousDepositCount.current &&
-      soundEnabled
-    ) {
-      playNotificationSound("deposit")
+    } else if (pendingDepositCount > previousDepositCount.current) {
+      const previous = previousDepositCount.current
+      void notifyAdminQueueAlert({
+        kind: "deposit",
+        previous,
+        next: pendingDepositCount,
+      })
+      if (soundEnabled) playNotificationSound("deposit")
     }
     previousDepositCount.current = pendingDepositCount
 
     if (previousWithdrawalCount.current === null) {
       previousWithdrawalCount.current = pendingWithdrawalCount
-    } else if (
-      pendingWithdrawalCount > previousWithdrawalCount.current &&
-      soundEnabled
-    ) {
-      playNotificationSound("withdrawal")
+    } else if (pendingWithdrawalCount > previousWithdrawalCount.current) {
+      const previous = previousWithdrawalCount.current
+      void notifyAdminQueueAlert({
+        kind: "withdrawal",
+        previous,
+        next: pendingWithdrawalCount,
+      })
+      if (soundEnabled) playNotificationSound("withdrawal")
     }
     previousWithdrawalCount.current = pendingWithdrawalCount
   }, [

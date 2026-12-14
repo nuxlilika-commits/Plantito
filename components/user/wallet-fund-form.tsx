@@ -15,7 +15,6 @@ import { toast } from "sonner"
 import { PaymentModeIcon } from "@/components/payment-mode-icon"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { UserFlowSteps } from "@/components/user/user-flow-steps"
 import {
   APP_DATA_UPDATED_EVENT,
   loadPaymentMethods,
@@ -149,14 +148,6 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
     !busy &&
     selected?.status === "active"
 
-  const flowStep = !validAmount
-    ? 1
-    : selected?.status !== "active"
-      ? 2
-      : receiptFile == null
-        ? 3
-        : 4
-
   const clearReceipt = useCallback(() => {
     setReceiptFile(null)
     if (fileInputRef.current) fileInputRef.current.value = ""
@@ -243,26 +234,9 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
 
   return (
     <form onSubmit={onSubmit} className="space-y-5">
-      <header className="space-y-1">
-        <h1 className="user-page-title text-slate-50">Add money</h1>
-        <p className="user-page-lead">
-          Send payment, then upload your receipt so we can credit your wallet.
-        </p>
-      </header>
-
-      <UserFlowSteps
-        current={flowStep}
-        steps={[
-          { label: "Amount" },
-          { label: "Pay via" },
-          { label: "Receipt" },
-          { label: "Submit" },
-        ]}
-      />
-
       {gateMessage ? (
         <p
-          className="rounded-xl bg-amber-400/10 px-3 py-3 text-base text-amber-100 ring-1 ring-amber-400/25"
+          className="bg-amber-400/10 px-3 py-3 text-base text-amber-100 ring-1 ring-amber-400/25"
           role="status"
         >
           {gateMessage}
@@ -276,7 +250,7 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
           !gateAllowsSubmit && "opacity-50",
         )}
       >
-        <div className="overflow-hidden rounded-2xl bg-slate-800/70 px-4 py-4">
+        <div className="overflow-hidden bg-slate-800/70 px-4 py-4">
           <label
             htmlFor="fund-amount"
             className="text-sm font-semibold text-slate-200"
@@ -330,7 +304,7 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
             Step 2 · Choose how to pay
           </p>
           {methods.length === 0 ? (
-            <p className="rounded-2xl bg-slate-800/50 px-3 py-5 text-center text-sm text-slate-500">
+            <p className="bg-slate-800/50 px-3 py-5 text-center text-sm text-slate-500">
               {methodsError
                 ? `Could not load payment methods: ${methodsError}`
                 : "No payment modes configured yet."}
@@ -355,7 +329,7 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
                       clearReceipt()
                     }}
                     className={cn(
-                      "flex min-h-14 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition-colors",
+                      "flex min-h-14 items-center gap-2.5 px-3 py-2.5 text-left text-sm font-semibold transition-colors",
                       !active &&
                         "cursor-not-allowed bg-slate-800/40 text-slate-600 opacity-55",
                       active &&
@@ -368,7 +342,7 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
                   >
                     <span
                       className={cn(
-                        "flex size-12 shrink-0 items-center justify-center rounded-xl bg-white",
+                        "flex size-12 shrink-0 items-center justify-center bg-white",
                         !active && "bg-slate-200/80",
                       )}
                     >
@@ -388,14 +362,14 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
 
         {selected?.status === "active" ? (
           <div className="space-y-3">
-            <div className="space-y-3 rounded-2xl bg-slate-800/70 p-3.5">
-              {selected.qrImageUrl ? (
-                <div className="overflow-hidden rounded-xl bg-white p-3">
+            <div className="space-y-3 bg-slate-800/70 p-3.5">
+              {selected.qrImageUrl && !receiptPreview ? (
+                <div className="aspect-square overflow-hidden bg-white">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={selected.qrImageUrl}
                     alt={`${selected.name} payment QR`}
-                    className="mx-auto h-auto w-full max-h-[min(40svh,16rem)] object-contain"
+                    className="size-full object-contain object-center"
                   />
                 </div>
               ) : null}
@@ -433,19 +407,19 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
                 }
               />
               {receiptPreview ? (
-                <div className="relative overflow-hidden rounded-2xl bg-slate-800/70">
+                <div className="relative overflow-hidden bg-slate-800/70">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={receiptPreview}
                     alt="Selected payment receipt"
-                    className="max-h-44 w-full bg-slate-950/40 object-contain"
+                    className="max-h-[min(60svh,28rem)] w-full bg-slate-950/40 object-contain"
                   />
                   <button
                     type="button"
                     disabled={busy}
                     onClick={clearReceipt}
                     aria-label="Remove receipt image"
-                    className="absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-full bg-slate-950/80 text-slate-200 hover:bg-slate-900 hover:text-white disabled:opacity-50"
+                    className="absolute top-2 right-2 inline-flex size-8 items-center justify-center bg-slate-950/80 text-slate-200 hover:bg-slate-900 hover:text-white disabled:opacity-50"
                   >
                     <X className="size-4" aria-hidden />
                   </button>
@@ -456,7 +430,7 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
                   disabled={!validAmount || busy}
                   onClick={() => fileInputRef.current?.click()}
                   className={cn(
-                    "flex min-h-16 w-full items-center justify-center gap-2.5 rounded-2xl border border-dashed border-slate-700 bg-slate-800/40 px-4 py-5 text-center transition-colors",
+                    "flex min-h-16 w-full items-center justify-center gap-2.5 border border-dashed border-slate-700 bg-slate-800/40 px-4 py-5 text-center transition-colors",
                     validAmount
                       ? "hover:border-slate-500 hover:bg-slate-800/70"
                       : "cursor-not-allowed opacity-60",
@@ -477,7 +451,7 @@ export function WalletFundForm({ available }: WalletFundFormProps) {
         <Button
           type="submit"
           disabled={!canSubmit}
-          className="h-14 w-full bg-lime-400 text-base font-semibold text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
+          className="h-14 w-full rounded-none bg-lime-400 text-base font-semibold text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
         >
           {busy ? "Submitting…" : "Step 4 · Submit for review"}
         </Button>

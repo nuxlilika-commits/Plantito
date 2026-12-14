@@ -15,7 +15,7 @@ export default function WalletDepositPage() {
       bodyClassName="!px-0 !pt-0"
       header={
         <ProfileChromeHeader
-          title="Add money"
+          title="Deposit Money"
           backHref="/user/wallet"
           backLabel="Back to My Money"
           right={null}

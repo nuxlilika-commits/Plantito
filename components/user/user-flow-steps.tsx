@@ -26,7 +26,7 @@ export function UserFlowSteps({
     <ol
       aria-label="Steps"
       className={cn(
-        "grid gap-2 rounded-2xl bg-slate-800/70 px-3 py-3 ring-1 ring-slate-700/55",
+        "grid gap-2 bg-slate-800/70 px-3 py-3 ring-1 ring-slate-700/55",
         className,
       )}
       style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}

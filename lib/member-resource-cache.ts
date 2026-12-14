@@ -48,7 +48,11 @@ export function createMemberResource<T>(key: string, load: () => Promise<T>) {
     return {
       data: entry.data,
       error: entry.error,
-      loading: entry.data === null && entry.inflight !== null,
+      // No cached value yet: treat as loading whether a request has started
+      // (avoids SSR "Could not load" vs client "Loading…" hydration mismatch).
+      loading:
+        entry.data === null &&
+        (entry.inflight !== null || entry.error === null),
     }
   }
 

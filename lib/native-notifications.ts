@@ -72,7 +72,52 @@ export async function getLocalNotifications(
 }
 
 /**
+ * Browser Notification API fallback when not running inside Capacitor.
+ * Requires a secure context (https / localhost) and granted permission.
+ */
+async function presentWebNotifications(
+  notifications: NativeNotificationInput[],
+): Promise<boolean> {
+  if (typeof window === "undefined" || !("Notification" in window)) return false
+  if (!window.isSecureContext) return false
+
+  let permission = Notification.permission
+  if (permission === "default") {
+    try {
+      permission = await Notification.requestPermission()
+    } catch {
+      return false
+    }
+  }
+  if (permission !== "granted") return false
+
+  for (const item of notifications) {
+    try {
+      const note = new Notification(item.title, {
+        body: item.body,
+        tag: `plantito-${item.channelId}-${item.id}`,
+      })
+      note.onclick = () => {
+        window.focus()
+        note.close()
+        const route = item.extra?.route
+        if (typeof route === "string" && route.startsWith("/")) {
+          window.location.assign(route)
+        }
+      }
+    } catch (error) {
+      if (process.env.NODE_ENV !== "production") {
+        console.warn("[native-notifications] web notify failed", error)
+      }
+      return false
+    }
+  }
+  return true
+}
+
+/**
  * Post or schedule a real Android/iOS system tray notification.
+ * Falls back to the browser Notification API on web.
  * Never toast/sonner/window.alert. Never opens Alarms & reminders.
  */
 export async function presentNativeNotifications(
@@ -81,13 +126,20 @@ export async function presentNativeNotifications(
 ): Promise<boolean> {
   if (notifications.length === 0) return false
   const LocalNotifications = await getLocalNotifications(channel)
-  if (!LocalNotifications) return false
+  if (!LocalNotifications) {
+    return presentWebNotifications(
+      notifications.map((item) => ({ ...item, channelId: channel.id })),
+    )
+  }
 
   const now = Date.now()
   try {
     await LocalNotifications.schedule({
       notifications: notifications.map((item) => {
         const immediate = !item.at || item.at.getTime() <= now
+        // Always pass schedule.at — iOS needs it; a near-future `at` also
+        // fires immediately on Android when the timestamp is essentially now.
+        const at = immediate ? new Date(now + 750) : item.at
         return {
           id: item.id,
           title: item.title,
@@ -96,14 +148,10 @@ export async function presentNativeNotifications(
           channelId: item.channelId,
           foreground: true,
           isExactNotification: NEVER_EXACT,
-          ...(immediate
-            ? {}
-            : {
-                schedule: {
-                  at: item.at,
-                  allowWhileIdle: true,
-                },
-              }),
+          schedule: {
+            at,
+            allowWhileIdle: true,
+          },
           extra: item.extra,
         }
       }),
@@ -113,6 +161,8 @@ export async function presentNativeNotifications(
     if (process.env.NODE_ENV !== "production") {
       console.warn("[native-notifications] schedule failed", error)
     }
-    return false
+    return presentWebNotifications(
+      notifications.map((item) => ({ ...item, channelId: channel.id })),
+    )
   }
 }

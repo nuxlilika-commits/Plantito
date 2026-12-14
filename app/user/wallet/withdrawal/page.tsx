@@ -12,7 +12,7 @@ export default function WalletWithdrawalPage() {
       bodyClassName="!px-0 !pt-0"
       header={
         <ProfileChromeHeader
-          title="Cash out"
+          title="Withdraw Money"
           backHref="/user/wallet"
           backLabel="Back to My Money"
           right={null}

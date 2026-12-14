@@ -733,8 +733,8 @@ export default function PlantPage() {
           transparent={false}
           showBottomRule={false}
           className="!py-0"
-          backHref="/user/home"
-          backLabel="Home"
+          backHref="/user/package"
+          backLabel="Packages"
           brand={
             <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
               My Plant

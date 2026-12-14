@@ -16,7 +16,6 @@ import { PaymentModeIcon } from "@/components/payment-mode-icon"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { UserFlowSteps } from "@/components/user/user-flow-steps"
 import { useWalletState } from "@/hooks/use-wallet-state"
 import {
   APP_DATA_UPDATED_EVENT,
@@ -221,8 +220,6 @@ export function WithdrawalForm() {
     !exceeds &&
     Boolean(selected)
 
-  const flowStep = !validAmount || exceeds ? 1 : !selected ? 2 : 3
-
   function setQuickAmount(fraction: number) {
     if (available <= 0) return
     const next = Number((available * fraction).toFixed(2))
@@ -275,7 +272,7 @@ export function WithdrawalForm() {
   if (scheduleLoading || !manilaToday) {
     return (
       <div
-        className="flex items-center justify-center gap-2.5 rounded-2xl bg-slate-800/70 px-4 py-5 text-center"
+        className="flex items-center justify-center gap-2.5 bg-slate-800/70 px-4 py-5 text-center"
         role="status"
         aria-live="polite"
       >
@@ -291,7 +288,7 @@ export function WithdrawalForm() {
   if (scheduleError || !withdrawalSchedule) {
     return (
       <div
-        className="rounded-2xl bg-rose-400/10 px-4 py-3.5 text-sm text-rose-200"
+        className="bg-rose-400/10 px-4 py-3.5 text-sm text-rose-200"
         role="alert"
       >
         Could not load withdrawal availability
@@ -317,26 +314,9 @@ export function WithdrawalForm() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-5">
-      <header className="space-y-1">
-        <h1 className="user-page-title text-slate-50">Cash out earnings</h1>
-        <p className="user-page-lead">
-          Withdraw from your earnings only. Choose an amount and where to send
-          it.
-        </p>
-      </header>
-
-      <UserFlowSteps
-        current={flowStep}
-        steps={[
-          { label: "Amount" },
-          { label: "E-wallet" },
-          { label: "Request" },
-        ]}
-      />
-
       {availabilityNotice ? (
         <section
-          className="flex gap-2.5 rounded-2xl bg-amber-400/10 px-3.5 py-3.5 text-base text-amber-100"
+          className="flex gap-2.5 bg-amber-400/10 px-3.5 py-3.5 text-base text-amber-100"
           role="status"
           aria-label="Withdrawal notice"
         >
@@ -346,7 +326,7 @@ export function WithdrawalForm() {
       ) : null}
       {gateMessage ? (
         <p
-          className="rounded-2xl bg-amber-400/10 px-3.5 py-3 text-base text-amber-100"
+          className="bg-amber-400/10 px-3.5 py-3 text-base text-amber-100 ring-1 ring-amber-400/25"
           role="status"
         >
           {gateMessage}
@@ -373,7 +353,7 @@ export function WithdrawalForm() {
 
         <section
           aria-label="Withdrawable earnings"
-          className="overflow-hidden rounded-2xl bg-slate-800/70 px-4 py-4"
+          className="overflow-hidden bg-slate-800/70 px-4 py-4"
         >
           <p className="text-sm font-semibold text-slate-200">
             Available to withdraw
@@ -386,7 +366,7 @@ export function WithdrawalForm() {
           </p>
         </section>
 
-        <section className="overflow-hidden rounded-2xl bg-slate-800/70 px-4 py-4">
+        <section className="overflow-hidden bg-slate-800/70 px-4 py-4">
           <div className="flex items-end justify-between gap-3">
             <Label
               htmlFor="withdraw-amount"
@@ -438,7 +418,7 @@ export function WithdrawalForm() {
                   type="button"
                   disabled={available <= 0}
                   onClick={() => setQuickAmount(chip.fraction)}
-                  className="min-h-11 flex-1 rounded-xl bg-slate-950/40 px-2 py-2 text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-950/70 hover:text-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="min-h-11 flex-1 bg-slate-950/40 px-2 py-2 text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-950/70 hover:text-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {chip.label}
                 </button>
@@ -447,7 +427,7 @@ export function WithdrawalForm() {
           )}
         </section>
 
-        <section className="space-y-3 overflow-hidden rounded-2xl bg-slate-800/70 px-4 py-4">
+        <section className="space-y-3 overflow-hidden bg-slate-800/70 px-4 py-4">
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm font-semibold text-slate-200">
               Step 2 · Where should we send it?
@@ -461,11 +441,11 @@ export function WithdrawalForm() {
           </div>
 
           {methodsLoading ? (
-            <p className="rounded-xl bg-slate-950/40 px-3 py-5 text-center text-base text-slate-400">
+            <p className="bg-slate-950/40 px-3 py-5 text-center text-base text-slate-400">
               Loading e-wallets…
             </p>
           ) : ewallets.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 rounded-xl bg-slate-950/40 px-3 py-5 text-center">
+            <div className="flex flex-col items-center gap-2 bg-slate-950/40 px-3 py-5 text-center">
               <WalletCards className="size-6 text-slate-400" aria-hidden />
               <p className="text-base font-semibold text-slate-200">
                 No e-wallet yet
@@ -490,13 +470,13 @@ export function WithdrawalForm() {
                       type="button"
                       onClick={() => setEwalletId(option.id)}
                       className={cn(
-                        "flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors",
+                        "flex min-h-14 w-full items-center gap-3 px-3 py-3 text-left transition-colors",
                         selectedOption
                           ? "bg-lime-400 text-slate-950"
                           : "bg-slate-950/40 text-slate-200 hover:bg-slate-950/70",
                       )}
                     >
-                      <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-white">
+                      <span className="flex size-12 shrink-0 items-center justify-center bg-white">
                         <PaymentModeIcon kind={option.kind} size="md" />
                       </span>
                       <span className="min-w-0 flex-1">
@@ -530,7 +510,7 @@ export function WithdrawalForm() {
         <Button
           type="submit"
           disabled={!canSubmit}
-          className="h-14 w-full bg-lime-400 text-base font-semibold text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
+          className="h-14 w-full rounded-none bg-lime-400 text-base font-semibold text-slate-950 hover:bg-lime-300 disabled:!cursor-not-allowed disabled:!bg-slate-700 disabled:!text-slate-400 disabled:opacity-100"
         >
           {busy
             ? "Submitting…"

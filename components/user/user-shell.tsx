@@ -10,6 +10,7 @@ import { MemberPlantProvider } from "@/components/user/member-plant-context"
 import { UserBottomNav } from "@/components/user/user-bottom-nav"
 import { UserAccessLoading } from "@/components/user/loader/loading"
 import { MemberStatusProvider } from "@/components/user/member-status-context"
+import { WalletNotificationSync } from "@/components/user/wallet-notification-sync"
 import { whenCapacitorNative } from "@/lib/capacitor"
 import {
   armCapacitorSplashSafetyHide,
@@ -17,6 +18,7 @@ import {
 } from "@/lib/capacitor-splash"
 import { attachCareNotificationRouter } from "@/lib/care-notifications"
 import { attachHarvestNotificationRouter } from "@/lib/harvest-notifications"
+import { attachWalletNotificationRouter } from "@/lib/wallet-inbox-notifications"
 import { syncDeadPlantsFromServer } from "@/lib/plant-death-sync"
 import {
   MEMBER_TAB_HREFS,
@@ -198,9 +200,13 @@ export function UserShell({ children }: { children: ReactNode }) {
     const removeCare = attachCareNotificationRouter((href) => {
       router.push(href)
     })
+    const removeWallet = attachWalletNotificationRouter((href) => {
+      router.push(href)
+    })
     return () => {
       removeHarvest()
       removeCare()
+      removeWallet()
     }
   }, [isMemberApp, router])
 
@@ -231,6 +237,7 @@ export function UserShell({ children }: { children: ReactNode }) {
         >
           <MemberPlantProvider enabled={!isPublicUserRoute}>
             <CareNotificationSync enabled={isMemberApp} />
+            <WalletNotificationSync enabled={isMemberApp} />
             <div
               aria-hidden={!canRevealApp}
               className={
