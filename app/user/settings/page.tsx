@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { BellRing, Power } from "lucide-react"
+import { Power } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -19,84 +19,12 @@ import { Button } from "@/components/ui/button"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { UserSessionManager } from "@/components/user/user-session-manager"
-import {
-  ensureNotificationPermission,
-  presentNativeNotificationsDetailed,
-} from "@/lib/native-notifications"
 import { signOutCurrentBrowserAccount } from "@/lib/supabase/client"
-
-const TEST_CHANNEL = {
-  id: "plantito-alerts",
-  name: "Plantito alerts",
-  description: "System tray alerts for Plantito",
-} as const
 
 export default function UserSettingsPage() {
   const router = useRouter()
   const [signingOut, setSigningOut] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
-  const [testingNotif, setTestingNotif] = useState(false)
-
-  async function onSendTestNotification() {
-    if (testingNotif) return
-    setTestingNotif(true)
-    try {
-      const granted = await ensureNotificationPermission(TEST_CHANNEL)
-      if (!granted) {
-        toast.error("Notifications are blocked", {
-          description:
-            "Allow notifications for Plantito in system settings, then try again.",
-        })
-        return
-      }
-
-      const result = await presentNativeNotificationsDetailed(TEST_CHANNEL, [
-        {
-          // Unique id each tap so Android can't collapse/suppress repeats.
-          id: 9_000_000 + (Date.now() % 1_000_000),
-          title: "Plantito test",
-          body: "If you see this in the notification panel, tray delivery works.",
-          channelId: TEST_CHANNEL.id,
-          extra: { source: "settings-test", route: "/user/settings" },
-        },
-      ])
-
-      const where = result.native ? "APK/native" : "browser"
-      const detail = [
-        where,
-        `scheduled=${result.scheduledIds.length}`,
-        `delivered=${result.deliveredIds.length}`,
-        result.error,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-
-      if (result.ok && result.deliveredIds.length > 0) {
-        toast.success("Test notification is in the shade", {
-          description: detail,
-        })
-        return
-      }
-
-      if (result.ok) {
-        toast.message("Native schedule accepted", {
-          description: `${detail}. Pull down the status bar now. If empty, open App info → Notifications and enable all Plantito channels.`,
-        })
-        return
-      }
-
-      toast.error("Could not post notification", {
-        description: detail,
-      })
-    } catch (error) {
-      toast.error("Test notification failed", {
-        description:
-          error instanceof Error ? error.message : "Please try again.",
-      })
-    } finally {
-      setTestingNotif(false)
-    }
-  }
 
   async function onSignOut() {
     if (signingOut) return
@@ -134,34 +62,6 @@ export default function UserSettingsPage() {
         }
       >
         <UserSessionManager />
-        <section
-          aria-labelledby="notification-settings-title"
-          className="space-y-4 border-t border-slate-700/70 pt-5"
-        >
-          <div>
-            <h2
-              id="notification-settings-title"
-              className="text-base font-semibold text-slate-50"
-            >
-              Notifications
-            </h2>
-            <p className="mt-1 text-sm text-slate-300">
-              Send a one-off system tray alert to verify permission and delivery
-              on this device.
-            </p>
-          </div>
-          <Button
-            type="button"
-            disabled={testingNotif}
-            onClick={() => {
-              void onSendTestNotification()
-            }}
-            className="h-11 w-full border border-emerald-500/40 bg-emerald-500/15 text-base font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <BellRing className="mr-2 size-4" aria-hidden />
-            {testingNotif ? "Sending…" : "Send test notification"}
-          </Button>
-        </section>
         <section
           aria-labelledby="session-settings-title"
           className="space-y-4 border-t border-slate-700/70 pt-5"

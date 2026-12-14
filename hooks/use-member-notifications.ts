@@ -69,12 +69,21 @@ export function useMemberNotifications() {
   }, [items, readIds])
 
   const markAllAsRead = useCallback(() => {
-    setReadIds((current) =>
-      markNotificationIdsRead(
-        current,
-        items.map((item) => item.id),
-      ),
-    )
+    const ids = items.map((item) => item.id)
+    // Keep the updater pure — persist + broadcast must not run inside
+    // setState (other hook instances listen and would setState mid-render).
+    setReadIds((current) => {
+      const next = new Set(current)
+      let changed = false
+      for (const id of ids) {
+        if (!next.has(id)) {
+          next.add(id)
+          changed = true
+        }
+      }
+      return changed ? next : current
+    })
+    markNotificationIdsRead(loadReadNotificationIds(), ids)
   }, [items])
 
   return {

@@ -83,7 +83,7 @@ export const defaultServiceCenterFaqs: ServiceCenterFaq[] = [
     id: "referral",
     question: "Where's my referral link, and when do I earn commission?",
     answer:
-      "Open Profile → Referral to copy your invite link. When someone signs up with your code and buys their first plant, you earn 10% (direct). Deeper upline levels 2–10 earn 1% of that first purchase.",
+      "Open Profile → Referral to copy your invite link. Level 1 (direct) pays 10% of that person’s first plant — once. Levels 2–10 pay 1% from deeper invites — one claim per level. Level 11+ pays nothing.",
     destination: "referral",
   },
   {
