@@ -33,6 +33,8 @@ import {
   type PlantCareStage,
 } from "@/lib/plant-care"
 import { syncDeadPlantsFromServer } from "@/lib/plant-death-sync"
+import { formatCountdownSeconds } from "@/lib/mock/plant"
+import { cn } from "cn"
 import {
   PLANT_EARNINGS_PROGRESS_EVENT,
   accrueHealthyPlantEarnings,
@@ -345,6 +347,7 @@ export default function PlantPage() {
     imageUrl: string | null
     purchasedAt: string
     durationMinutes: number
+    claimAmount: number
     completed: boolean
     dead: boolean
   }
@@ -353,6 +356,7 @@ export default function PlantPage() {
   for (const purchase of history.data ?? []) {
     purchases.set(purchase.id, {
       ...purchase,
+      claimAmount: Number(purchase.claimAmount) || 0,
       dead: purchase.dead ?? false,
     })
     const normalizedName = purchase.name.trim().toLowerCase()
@@ -361,6 +365,7 @@ export default function PlantPage() {
       if (!existing || existing.dead) {
         purchasesByName.set(normalizedName, {
           ...purchase,
+          claimAmount: Number(purchase.claimAmount) || 0,
           dead: purchase.dead ?? false,
         })
       }
@@ -368,6 +373,15 @@ export default function PlantPage() {
   }
   for (const { purchase } of plant.activeSessions) {
     const normalizedName = purchase.packageName.trim().toLowerCase()
+    const claimAmount = Number(purchase.claimAmount) || 0
+    const existingByName = purchasesByName.get(normalizedName)
+    const existingById = purchases.get(purchase.id)
+    if (existingById && !(existingById.claimAmount > 0) && claimAmount > 0) {
+      purchases.set(purchase.id, { ...existingById, claimAmount })
+    }
+    if (existingByName && !(existingByName.claimAmount > 0) && claimAmount > 0) {
+      purchasesByName.set(normalizedName, { ...existingByName, claimAmount })
+    }
     if (!purchasesByName.has(normalizedName) || purchasesByName.get(normalizedName)?.dead) {
       purchasesByName.set(normalizedName, {
         id: purchase.id,
@@ -375,6 +389,7 @@ export default function PlantPage() {
         imageUrl: null,
         purchasedAt: purchase.purchasedAt,
         durationMinutes: purchase.durationMinutes,
+        claimAmount,
         completed: false,
         dead: false,
       })
@@ -384,6 +399,7 @@ export default function PlantPage() {
         purchasedAt: purchase.purchasedAt,
         imageUrl: null,
         durationMinutes: purchase.durationMinutes,
+        claimAmount,
         completed: false,
         dead: false,
       })
@@ -397,6 +413,7 @@ export default function PlantPage() {
         name: bubble.label,
         purchasedAt: "",
         durationMinutes: 0,
+        claimAmount: Number(bubble.amount) || 0,
         imageUrl: null,
         completed: false,
         dead: false,
@@ -407,6 +424,7 @@ export default function PlantPage() {
         purchasedAt: "",
         imageUrl: null,
         durationMinutes: 0,
+        claimAmount: Number(bubble.amount) || 0,
         completed: false,
         dead: false,
       })
@@ -437,6 +455,15 @@ export default function PlantPage() {
       .filter((purchase) => !purchase.dead)
       .map((purchase) => normalizePlantPackageName(purchase.name)),
   )
+  const isPurchaseGrowing = (purchase: GardenPurchase) => {
+    if (purchase.dead || purchase.completed) return false
+    if (!earningClockNow) return false
+    const startedAt = Date.parse(purchase.purchasedAt)
+    if (!Number.isFinite(startedAt) || purchase.durationMinutes <= 0) return false
+    return (
+      earningClockNow < startedAt + purchase.durationMinutes * 60_000
+    )
+  }
   const plants = [...purchases.values()]
     .filter((purchase) =>
       !market.data
@@ -449,9 +476,14 @@ export default function PlantPage() {
         !purchase.dead ||
         !livingNames.has(normalizePlantPackageName(purchase.name)),
     )
-    .sort((a, b) =>
-      a.purchasedAt.localeCompare(b.purchasedAt) || a.id.localeCompare(b.id),
-    )
+    .sort((a, b) => {
+      const aGrowing = isPurchaseGrowing(a) ? 0 : 1
+      const bGrowing = isPurchaseGrowing(b) ? 0 : 1
+      if (aGrowing !== bGrowing) return aGrowing - bGrowing
+      return (
+        a.purchasedAt.localeCompare(b.purchasedAt) || a.id.localeCompare(b.id)
+      )
+    })
   const gardenStatusByPurchase = new Map(
     (gardenStatuses.data ?? []).map((status) => [status.purchaseId, status]),
   )
@@ -534,8 +566,6 @@ export default function PlantPage() {
       : focusedFallbackSeconds % 600,
   )
   const focusedSecondsUntilPeso = Math.ceil(600 - focusedEarnedSeconds)
-  const formatMmSs = (totalSeconds: number) =>
-    `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(totalSeconds % 60).padStart(2, "0")}`
   const focusedGrowthProgressPercent =
     focusedGrowthDurationMs > 0
       ? Math.max(
@@ -548,16 +578,12 @@ export default function PlantPage() {
           ),
         )
       : 100
+  // Earning only: progress toward next ₱1 (10 min). Growing uses the bar below.
   const focusedEarningProgressPercent = (focusedEarnedSeconds / 600) * 100
-  const focusedTimerProgressPercent = focusedIsGrowing
-    ? focusedGrowthProgressPercent
-    : focusedEarningProgressPercent
   const showEarningsTimer = Boolean(focusedPurchase) && !primaryClaim
-  const focusedTimerLabel = focusedIsGrowing ? "Grow" : "₱1"
   const focusedTimerCountdown = focusedIsGrowing
-    ? formatMmSs(focusedGrowthRemainingSeconds)
-    : formatMmSs(focusedSecondsUntilPeso)
-  const focusedTimerHealthyVisual = focusedIsGrowing || focusedTimerHealthy
+    ? formatCountdownSeconds(focusedGrowthRemainingSeconds)
+    : formatCountdownSeconds(focusedSecondsUntilPeso)
 
   function showPlant(index: number) {
     if (plants.length === 0) return
@@ -790,6 +816,19 @@ export default function PlantPage() {
             aria-label={focusedPurchase.name}
             className="relative flex min-h-0 flex-1 flex-col overflow-visible bg-white shadow-[0_6px_18px_rgba(31,44,28,0.08)]"
           >
+            <div
+              className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+              aria-hidden
+            >
+              <Image
+                src="/garden/plant-bg-sun.jpg"
+                alt=""
+                fill
+                sizes="(max-width: 430px) 100vw, 430px"
+                className="scale-110 object-cover object-bottom blur-[8px]"
+                priority
+              />
+            </div>
             {plants.length > 1 ? (
               <>
                 <button
@@ -812,53 +851,7 @@ export default function PlantPage() {
                 </button>
               </>
             ) : null}
-            <div className="relative flex min-h-0 flex-1 flex-col items-center justify-end gap-3 px-4 pt-12 pb-4">
-              {showEarningsTimer && !plantSealedDead ? (
-                <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
-                  <div
-                    role="status"
-                    aria-label={
-                      focusedIsGrowing
-                        ? `Growing, ${focusedTimerCountdown} remaining`
-                        : focusedTimerHealthyVisual
-                          ? `Next peso in ${focusedTimerCountdown}`
-                          : `Earnings paused, ${focusedTimerCountdown} remaining`
-                    }
-                    className="flex size-14 shrink-0 items-center justify-center rounded-full shadow-md ring-2 ring-white"
-                    style={{
-                      background: `conic-gradient(${
-                        focusedTimerHealthyVisual ? "#4d7c0f" : "#475569"
-                      } ${focusedTimerProgressPercent}%, #e2e8f0 ${focusedTimerProgressPercent}% 100%)`,
-                    }}
-                  >
-                    <span
-                      className="flex size-[2.6rem] flex-col items-center justify-center rounded-full bg-white"
-                      style={{ color: "#0f172a" }}
-                    >
-                      <span className="text-[11px] font-bold leading-none">
-                        {focusedTimerLabel}
-                      </span>
-                      <span className="mt-0.5 font-mono text-[10px] font-bold tabular-nums leading-none">
-                        {focusedTimerCountdown}
-                      </span>
-                    </span>
-                  </div>
-                  <p
-                    role="status"
-                    className="relative max-w-[9.5rem] bg-slate-950 px-2.5 py-1.5 text-xs font-semibold leading-snug text-lime-300 shadow-md"
-                  >
-                    <span
-                      className="absolute top-1/2 -left-1.5 size-0 -translate-y-1/2 border-y-[6px] border-r-[6px] border-y-transparent border-r-slate-950"
-                      aria-hidden
-                    />
-                    {focusedIsGrowing
-                      ? "Growing — claim when ready"
-                      : focusedTimerHealthyVisual
-                        ? "Next ₱1 when this hits 00:00"
-                        : "Paused — care for the plant"}
-                  </p>
-                </div>
-              ) : null}
+            <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-end gap-3 px-4 pt-12 pb-4">
               {primaryCare && primaryCareCopy && !plantSealedDead ? (
                 <div
                   className={`absolute top-3 right-3 z-20 flex w-max max-w-[9.5rem] flex-col items-end gap-1 ${
@@ -1089,11 +1082,8 @@ export default function PlantPage() {
                   </div>
                 ) : null}
               </div>
-              <div className="w-full space-y-3 text-center">
-                <h2 className="font-brand text-3xl font-bold leading-none tracking-tight text-slate-50">
-                  {focusedPurchase.name}
-                </h2>
-                {plantSealedDead ? (
+              {plantSealedDead ? (
+                <div className="w-full space-y-3 text-center">
                   <div className="mx-auto w-full max-w-sm space-y-2.5 rounded-lg bg-[#f4f7f0] px-3 py-3 text-slate-950 ring-1 ring-slate-200/80">
                     <p className="text-sm font-medium leading-snug text-slate-700">
                       This plant died. Remove it so you can plant again.
@@ -1138,11 +1128,114 @@ export default function PlantPage() {
                         : "Remove"}
                     </button>
                   </div>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
             </div>
+            {showEarningsTimer &&
+            !plantSealedDead &&
+            focusedIsGrowing &&
+            focusedPurchase ? (
+              <div className="relative z-10 mt-auto shrink-0 border-t border-[#d1d5db] bg-[#f4f7f0]/95 px-4 py-4 backdrop-blur-[2px]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-600">
+                      Growing
+                    </p>
+                    <p className="mt-0.5 truncate text-base font-semibold text-black">
+                      {focusedPurchase.name}
+                    </p>
+                  </div>
+                  <p
+                    className="shrink-0 font-mono text-base tabular-nums text-cyan-700"
+                    aria-live="polite"
+                    aria-atomic="true"
+                  >
+                    {focusedTimerCountdown}
+                  </p>
+                </div>
+                <div
+                  className="relative mt-3 h-2.5 overflow-hidden bg-white ring-1 ring-lime-200"
+                  role="progressbar"
+                  aria-valuenow={Math.round(focusedGrowthProgressPercent)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`${focusedPurchase.name} growth progress`}
+                >
+                  <div
+                    aria-hidden
+                    className="grow-progress-empty pointer-events-none absolute inset-0"
+                  />
+                  <div
+                    className="relative h-full bg-lime-500 transition-[width] duration-700 ease-out"
+                    style={{ width: `${focusedGrowthProgressPercent}%` }}
+                  />
+                </div>
+                <p className="mt-2.5 text-sm text-slate-500">
+                  {Number.isFinite(focusedPurchase.claimAmount) &&
+                  focusedPurchase.claimAmount > 0
+                    ? `Harvest ${pesoWholeFormatter.format(focusedPurchase.claimAmount)} when ready`
+                    : "Claim when ready"}
+                </p>
+              </div>
+            ) : null}
+            {showEarningsTimer &&
+            !plantSealedDead &&
+            !focusedIsGrowing &&
+            focusedPurchase ? (
+              <div className="relative z-10 mt-auto shrink-0 border-t border-[#d1d5db] bg-[#f4f7f0]/95 px-4 py-4 backdrop-blur-[2px]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-600">
+                      {focusedTimerHealthy ? "Next ₱1" : "Earnings paused"}
+                    </p>
+                    <p className="mt-0.5 truncate text-base font-semibold text-black">
+                      {focusedPurchase.name}
+                    </p>
+                  </div>
+                  <p
+                    className={cn(
+                      "shrink-0 font-mono text-base tabular-nums",
+                      focusedTimerHealthy ? "text-lime-700" : "text-slate-500",
+                    )}
+                    aria-live="polite"
+                    aria-atomic="true"
+                  >
+                    {focusedTimerCountdown}
+                  </p>
+                </div>
+                <div
+                  className="relative mt-3 h-2.5 overflow-hidden bg-white ring-1 ring-lime-200"
+                  role="progressbar"
+                  aria-valuenow={Math.round(focusedEarningProgressPercent)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={
+                    focusedTimerHealthy
+                      ? `Next peso in ${focusedTimerCountdown}`
+                      : `Earnings paused, ${focusedTimerCountdown} remaining`
+                  }
+                >
+                  <div
+                    aria-hidden
+                    className="grow-progress-empty pointer-events-none absolute inset-0"
+                  />
+                  <div
+                    className={cn(
+                      "relative h-full transition-[width] duration-700 ease-out",
+                      focusedTimerHealthy ? "bg-lime-500" : "bg-slate-400",
+                    )}
+                    style={{ width: `${focusedEarningProgressPercent}%` }}
+                  />
+                </div>
+                <p className="mt-2.5 text-sm text-slate-500">
+                  {focusedTimerHealthy
+                    ? "Next ₱1 every 10 min when this hits 00:00"
+                    : "Paused — care for the plant"}
+                </p>
+              </div>
+            ) : null}
             {focusedDeathGrace && !focusedDeathGrace.graceExpired ? (
-              <div className="mt-auto shrink-0 border-t border-rose-500/40 bg-slate-950/90 px-4 py-5">
+              <div className="relative z-10 mt-auto shrink-0 border-t border-rose-500/40 bg-slate-950/90 px-4 py-5">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <span className="text-sm font-bold text-rose-300">
                     Care overdue — plant dying

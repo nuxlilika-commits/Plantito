@@ -161,6 +161,16 @@ function detailRowsFor(item: WalletActivity) {
   }
 
   if (item.kind === "package" || item.kind === "earning") {
+    if (item.label === "Healthy plant earnings") {
+      rows.push({
+        label: "Source",
+        value: "Healthy plant care reward",
+      })
+      rows.push({
+        label: "Goes to",
+        value: "Earnings (withdrawable)",
+      })
+    }
     if (details?.packageName) {
       rows.push({ label: "Plant", value: details.packageName })
     }

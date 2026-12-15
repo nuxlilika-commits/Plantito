@@ -34,7 +34,6 @@ type UserPlantButtonProps = {
   className?: string
   /** Optional ref target for the lime disc (nav cradle measurement). */
   discRef?: Ref<HTMLSpanElement>
-  countdown?: string
   /** Ready-to-claim harvest bubbles waiting on the plant page. */
   claimableCount?: number
 }
@@ -45,7 +44,6 @@ export function UserPlantButton({
   active = false,
   className,
   discRef,
-  countdown,
   claimableCount,
 }: UserPlantButtonProps) {
   const { plant } = useMemberPlant()
@@ -56,9 +54,7 @@ export function UserPlantButton({
   const claimLabel = resolvedClaimable > 99 ? "99+" : String(resolvedClaimable)
   const ariaLabel = hasClaim
     ? `My Plant, ${resolvedClaimable} harvest${resolvedClaimable === 1 ? "" : "s"} ready to claim`
-    : countdown
-      ? `My Plant, ${countdown} remaining`
-      : "My Plant"
+    : "My Plant"
 
   return (
     <Link
@@ -76,20 +72,14 @@ export function UserPlantButton({
           hasClaim && "ring-2 ring-amber-300/70",
         )}
       >
-        {countdown && !hasClaim ? (
-          <span className="font-mono text-[10px] font-semibold tabular-nums text-slate-950" aria-live="polite">
-            {countdown}
-          </span>
-        ) : (
-          <Image
-            src="/icons/leaf.png"
-            alt=""
-            width={dims.px}
-            height={dims.px}
-            className={cn("object-contain", dims.image)}
-            aria-hidden
-          />
-        )}
+        <Image
+          src="/icons/leaf.png"
+          alt=""
+          width={dims.px}
+          height={dims.px}
+          className={cn("object-contain", dims.image)}
+          aria-hidden
+        />
       </span>
       {hasClaim ? (
         <span

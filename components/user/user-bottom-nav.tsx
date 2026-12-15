@@ -13,7 +13,6 @@ import {
 
 import { UserPlantButton } from "@/components/user/user-plant-button"
 import { useMemberPlant } from "@/components/user/member-plant-context"
-import { formatCountdown } from "@/lib/mock/plant"
 import { cn } from "cn"
 
 type NavItem = {
@@ -109,7 +108,6 @@ export function UserBottomNav() {
   const [geom, setGeom] = useState({ width: 430, height: 72, cx: 215 })
   const { plant } = useMemberPlant()
   const harvestClaimableCount = plant?.harvestClaimableCount ?? 0
-  const remainingMs = plant?.activeSessions[0]?.remainingMs ?? 0
 
   useLayoutEffect(() => {
     const nav = navRef.current
@@ -179,7 +177,6 @@ export function UserBottomNav() {
                   <UserPlantButton
                     size="lg"
                     active={active}
-                    countdown={remainingMs > 0 ? formatCountdown(remainingMs) : undefined}
                     claimableCount={harvestClaimableCount}
                     discRef={fabRef}
                     className="-mt-7"

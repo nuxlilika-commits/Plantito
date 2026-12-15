@@ -21,19 +21,87 @@ const signedPesoFormatter = new Intl.NumberFormat("en-PH", {
   maximumFractionDigits: 2,
 })
 
+const pesoFormatter = new Intl.NumberFormat("en-PH", {
+  style: "currency",
+  currency: "PHP",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
 function formatSignedPeso(value: number) {
   return signedPesoFormatter.format(value)
 }
 
-function friendlyActivityLabel(item: WalletActivity) {
+function formatPeso(value: number) {
+  return pesoFormatter.format(value)
+}
+
+function plantName(item: WalletActivity) {
+  const name = item.details?.packageName?.trim()
+  return name || null
+}
+
+function activityCopy(item: WalletActivity): { title: string; detail: string } {
+  const plant = plantName(item)
+  const pesos = Math.abs(item.amount)
+
   if (item.label === "Healthy plant earnings") {
-    const pesos = Math.abs(item.amount)
-    const whole = Number.isInteger(pesos) ? pesos : Number(pesos.toFixed(2))
-    return whole === 1
-      ? "You earned 1 peso from your plant"
-      : `You earned ${whole} pesos from your plant`
+    return {
+      title: plant ? `${plant} · care earnings` : "Plant care earnings",
+      detail: plant
+        ? `${formatPeso(pesos)} credited while ${plant} stayed healthy — added to Earnings`
+        : `${formatPeso(pesos)} credited while your plant stayed healthy — added to Earnings`,
+    }
   }
-  return item.label
+
+  if (item.kind === "earning") {
+    return {
+      title: plant ? `${plant} · harvest` : item.label,
+      detail: plant
+        ? `Harvest claimed from ${plant} — added to Earnings`
+        : "Harvest claimed — added to Earnings",
+    }
+  }
+
+  if (item.kind === "package") {
+    return {
+      title: plant ? `Invested in ${plant}` : item.label,
+      detail:
+        typeof item.details?.claimAmount === "number" &&
+        Number.isFinite(item.details.claimAmount)
+          ? `Paid from Deposit · expected harvest ${formatPeso(item.details.claimAmount)}`
+          : "Paid from Deposit to start growing",
+    }
+  }
+
+  if (item.kind === "deposit") {
+    if (item.label.startsWith("Daily check-in reward")) {
+      return {
+        title: "Daily check-in reward",
+        detail: `${formatPeso(pesos)} added to Deposit`,
+      }
+    }
+    return {
+      title: item.label,
+      detail: item.details?.method
+        ? `Via ${item.details.method} · Deposit balance`
+        : "Added to Deposit balance",
+    }
+  }
+
+  if (item.kind === "withdrawal") {
+    const destination = [item.details?.method, item.details?.accountName]
+      .filter(Boolean)
+      .join(" · ")
+    return {
+      title: item.label.startsWith("Withdraw") ? item.label : "Withdrawal",
+      detail: destination
+        ? `From Earnings · ${destination}`
+        : "From Earnings · cash out request",
+    }
+  }
+
+  return { title: item.label, detail: "" }
 }
 
 function amountClass(item: WalletActivity) {
@@ -83,6 +151,9 @@ export function WalletTransactionRow({
     item.kind === "deposit" && item.label.startsWith("Daily check-in reward")
   const Icon = isDailyCheckInReward ? Gift : ActivityIcon
   const clickable = typeof onSelect === "function"
+  const copy = activityCopy(item)
+  const title = displayLabel ?? copy.title
+  const when = format(parseISO(item.at), "d MMM yyyy · h:mm a")
 
   const content = (
     <>
@@ -98,16 +169,21 @@ export function WalletTransactionRow({
 
       <div className="min-w-0 flex-1 space-y-0.5 text-left">
         <p className="truncate text-base font-semibold text-slate-100">
-          {displayLabel ?? friendlyActivityLabel(item)}
+          {title}
         </p>
-        <p className="truncate text-sm text-slate-400">
-          {format(parseISO(item.at), "d MMMM yyyy")}
+        {copy.detail && !displayLabel ? (
+          <p className="line-clamp-2 text-sm leading-snug text-slate-400">
+            {copy.detail}
+          </p>
+        ) : null}
+        <p className="truncate text-xs text-slate-500">
+          {when}
           {item.status === "pending" ? (
             <>
               <span className="mx-1.5 text-slate-600" aria-hidden>
                 ·
               </span>
-              <span className="text-amber-300">Pending</span>
+              <span className="font-medium text-amber-300">Pending</span>
             </>
           ) : null}
           {item.status === "rejected" ? (
@@ -115,7 +191,15 @@ export function WalletTransactionRow({
               <span className="mx-1.5 text-slate-600" aria-hidden>
                 ·
               </span>
-              <span className="text-rose-300">Rejected</span>
+              <span className="font-medium text-rose-300">Rejected</span>
+            </>
+          ) : null}
+          {item.status === "completed" && item.kind === "earning" ? (
+            <>
+              <span className="mx-1.5 text-slate-600" aria-hidden>
+                ·
+              </span>
+              <span className="font-medium text-lime-400/90">Completed</span>
             </>
           ) : null}
         </p>
@@ -123,7 +207,7 @@ export function WalletTransactionRow({
 
       <p
         className={cn(
-          "shrink-0 text-base font-semibold tabular-nums",
+          "shrink-0 self-start pt-0.5 text-base font-semibold tabular-nums",
           amountClass(item),
         )}
       >

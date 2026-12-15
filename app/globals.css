@@ -848,6 +848,36 @@
   animation: alert-progress 3s linear forwards;
 }
 
+@keyframes grow-progress-empty {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 28px 0;
+  }
+}
+
+.grow-progress-empty {
+  background-color: #ecfccb; /* lime-100 */
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #ecfccb 0,
+    #ecfccb 6px,
+    #ffffff 6px,
+    #ffffff 12px
+  );
+  background-size: 28px 28px;
+  animation: grow-progress-empty 0.7s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grow-progress-empty {
+    animation: none;
+    background-image: none;
+    background-color: #f7fee7;
+  }
+}
+
 @keyframes login-enter {
   from {
     opacity: 0;

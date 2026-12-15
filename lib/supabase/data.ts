@@ -727,6 +727,7 @@ export async function loadGardenPurchases() {
     imageUrl: string | null
     purchasedAt: string
     durationMinutes: number
+    claimAmount: number
     completed: boolean
     /** Neglected care — sealed on My Plant; buyable again on Packages. */
     dead: boolean
@@ -737,7 +738,7 @@ export async function loadGardenPurchases() {
     const { data, error } = await supabase
       .from("plant_purchases")
       .select(
-        "id, package_name, image_url, purchased_at, duration_minutes, status",
+        "id, package_name, image_url, purchased_at, duration_minutes, claim_amount, status",
       )
       .eq("user_id", userId)
       // Dead stays visible (sealed) until the member buys that plant again.
@@ -754,6 +755,7 @@ export async function loadGardenPurchases() {
         imageUrl: row.image_url,
         purchasedAt: row.purchased_at,
         durationMinutes: Number(row.duration_minutes),
+        claimAmount: Number(row.claim_amount),
         completed: row.status === "completed",
         dead: row.status === "dead",
       })

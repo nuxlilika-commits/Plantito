@@ -81,6 +81,9 @@ export default function UserHomePage() {
         skin: PlantSkin
         statusLabel: string
         needsCare: boolean
+        isGrowing: boolean
+        growthProgressPercent: number
+        remainingMs: number
       }
     >()
 
@@ -115,6 +118,29 @@ export default function UserHomePage() {
               overlayNow,
             )
       const care = stage ? careStageCopy(stage) : null
+      const startedAt = Date.parse(purchase.purchasedAt)
+      const durationMs = Math.max(0, purchase.durationMinutes) * 60_000
+      const endsAt = startedAt + durationMs
+      // Wait for client clock (`overlayNow`) before marking growth timers.
+      const isGrowing =
+        overlayNow !== null &&
+        !purchase.completed &&
+        Number.isFinite(startedAt) &&
+        durationMs > 0 &&
+        overlayNow < endsAt
+      const remainingMs =
+        isGrowing && overlayNow !== null
+          ? Math.max(0, endsAt - overlayNow)
+          : 0
+      const growthProgressPercent =
+        isGrowing && overlayNow !== null
+          ? Math.max(
+              0,
+              Math.min(100, ((overlayNow - startedAt) / durationMs) * 100),
+            )
+          : purchase.completed
+            ? 100
+            : 0
 
       byName.set(key, {
         id: purchase.id,
@@ -124,10 +150,20 @@ export default function UserHomePage() {
         skin: matched?.skin ?? "Sprout",
         statusLabel: care?.title ?? (purchase.completed ? "Mature" : "Growing"),
         needsCare: Boolean(care),
+        isGrowing,
+        growthProgressPercent,
+        remainingMs,
       })
     }
 
-    return [...byName.values()]
+    return [...byName.values()].sort((a, b) => {
+      const aGrowing = a.isGrowing ? 0 : 1
+      const bGrowing = b.isGrowing ? 0 : 1
+      if (aGrowing !== bGrowing) return aGrowing - bGrowing
+      return (
+        a.purchasedAt.localeCompare(b.purchasedAt) || a.id.localeCompare(b.id)
+      )
+    })
   }, [gardenStatuses, ownedPlants, overlayNow, plant?.species])
 
   // Same death sync as My Plant so sealed plants flip to `dead` and drop off.
@@ -364,36 +400,64 @@ export default function UserHomePage() {
               >
                 <Link
                   href="/user/plant"
-                  className="flex min-h-16 items-center gap-3 px-3.5 py-3.5 transition-colors hover:bg-slate-800/70"
+                  className="block px-3.5 py-3.5 transition-colors hover:bg-slate-800/70"
                 >
-                  <span className="relative flex size-12 shrink-0 items-end justify-center overflow-hidden bg-slate-950/40">
-                    <PlantMatureImage
-                      species={{
-                        name: item.name,
-                        skin: item.skin,
-                        imageUrl: item.imageUrl,
-                      }}
-                      sizes="48px"
-                      className="h-11 w-auto max-w-full"
+                  <div className="flex min-h-10 items-center gap-3">
+                    <span className="relative flex size-12 shrink-0 items-end justify-center overflow-hidden bg-slate-950/40">
+                      <PlantMatureImage
+                        species={{
+                          name: item.name,
+                          skin: item.skin,
+                          imageUrl: item.imageUrl,
+                        }}
+                        sizes="48px"
+                        className="h-11 w-auto max-w-full"
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-base font-semibold text-slate-100">
+                        {item.name}
+                      </span>
+                      <span className="mt-0.5 flex items-center gap-2 text-sm text-slate-400">
+                        <span>{item.statusLabel}</span>
+                        {item.isGrowing ? (
+                          <span className="font-mono tabular-nums text-cyan-300">
+                            {formatCountdown(item.remainingMs)}
+                          </span>
+                        ) : null}
+                      </span>
+                    </span>
+                    {item.needsCare ? (
+                      <span className="shrink-0 text-sm font-semibold text-lime-300">
+                        Needs care
+                      </span>
+                    ) : null}
+                    <ChevronRight
+                      className="size-5 shrink-0 text-slate-500"
+                      aria-hidden
                     />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-base font-semibold text-slate-100">
-                      {item.name}
-                    </span>
-                    <span className="mt-0.5 block text-sm text-slate-400">
-                      {item.statusLabel}
-                    </span>
-                  </span>
-                  {item.needsCare ? (
-                    <span className="shrink-0 text-sm font-semibold text-lime-300">
-                      Needs care
-                    </span>
+                  </div>
+                  {item.isGrowing ? (
+                    <div
+                      className="relative mt-2.5 ml-[3.75rem] h-1.5 overflow-hidden bg-white ring-1 ring-lime-200/40"
+                      role="progressbar"
+                      aria-valuenow={Math.round(item.growthProgressPercent)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={`${item.name} growth progress`}
+                    >
+                      <div
+                        aria-hidden
+                        className="grow-progress-empty pointer-events-none absolute inset-0"
+                      />
+                      <div
+                        className="relative h-full bg-lime-500 transition-[width] duration-700 ease-out"
+                        style={{
+                          width: `${item.growthProgressPercent}%`,
+                        }}
+                      />
+                    </div>
                   ) : null}
-                  <ChevronRight
-                    className="size-5 shrink-0 text-slate-500"
-                    aria-hidden
-                  />
                 </Link>
               </li>
             ))}
