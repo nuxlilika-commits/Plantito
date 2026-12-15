@@ -12,37 +12,37 @@ const FAQS = [
     id: "what-is-plantito",
     question: "What is Plantito?",
     answer:
-      "A plan-and-wallet app: deposit, fund a timed plan, claim harvests to Earnings, then withdraw.",
+      "A member app where you deposit funds, buy a plant plan (Buy Seeds), grow it on Plant, claim harvests into Earnings, then withdraw.",
   },
   {
     id: "start-plan",
-    question: "How do I start a plan?",
+    question: "How do I start my first plan?",
     answer:
-      "Add funds to Deposit, open Plans, choose a plan, and confirm. Track and claim on Plant.",
+      "Deposit money first. Open Buy Seeds, pick an unlocked plant, review price and growth time, then pay from Deposit. Track progress on Plant.",
   },
   {
     id: "deposit",
-    question: "How do deposits work?",
+    question: "What is Deposit vs Earnings?",
     answer:
-      "Wallet → Deposit, enter an amount, confirm. Once approved, funds sit in Deposit for plans.",
+      "Deposit buys plant plans. Earnings is where claimed harvests go. You can only withdraw from Earnings—not from Deposit.",
   },
   {
     id: "earnings",
-    question: "How do I claim earnings?",
+    question: "How do I claim harvests?",
     answer:
-      "When a harvest unlocks on Plant, claim it. It lands in Wallet → Earnings.",
+      "Open Plant and tap a harvest bubble when it appears. The claimed amount goes to Wallet → Earnings and shows in Transactions.",
   },
   {
     id: "withdraw",
     question: "How do withdrawals work?",
     answer:
-      "Withdraw from Earnings only—not Deposit. Request a payout in Wallet → Withdraw.",
+      "Open Wallet → Withdraw. Enter an amount from available Earnings, choose a payout account, and request withdrawal.",
   },
   {
     id: "locked",
-    question: "Why is the next plan locked?",
+    question: "Why is the next plant locked?",
     answer:
-      "Finish your active plan first. The next one unlocks when the current plan completes.",
+      "An active plan must finish first. The next plant unlocks when your current plant reaches 100% growth.",
   },
 ] as const
 
@@ -51,18 +51,18 @@ export function LandingFaq() {
     <Accordion
       type="single"
       collapsible
-      className="rounded-2xl bg-white px-5 ring-1 ring-neutral-950/8 sm:px-6"
+      className="border border-[#d1d5db] bg-white px-3.5 sm:px-5"
     >
       {FAQS.map((faq) => (
         <AccordionItem
           key={faq.id}
           value={faq.id}
-          className="border-neutral-950/8"
+          className="border-[#d1d5db]"
         >
-          <AccordionTrigger className="py-4 text-left text-sm font-semibold text-neutral-950 hover:no-underline sm:text-base">
+          <AccordionTrigger className="min-h-14 py-3.5 text-left text-[15px] font-semibold text-slate-950 hover:no-underline sm:min-h-0 sm:py-4 sm:text-base">
             {faq.question}
           </AccordionTrigger>
-          <AccordionContent className="pb-4 text-sm leading-6 text-neutral-600">
+          <AccordionContent className="pb-4 text-sm leading-6 text-slate-600">
             {faq.answer}
           </AccordionContent>
         </AccordionItem>

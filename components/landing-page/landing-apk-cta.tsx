@@ -8,9 +8,11 @@ import { cn } from "cn"
 
 const styles = {
   primary:
-    "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--lp-soil)] px-7 text-sm font-medium text-[#f4f1ea] shadow-[0_18px_40px_rgba(28,36,24,0.22)] hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 sm:w-auto",
+    "inline-flex min-h-12 w-full items-center justify-center gap-2 bg-lime-400 px-6 text-sm font-semibold text-slate-950 hover:bg-lime-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-400 sm:w-auto",
   secondary:
-    "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-medium text-[var(--lp-soil)] ring-1 ring-[var(--lp-soil)]/20 hover:bg-white/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 sm:w-auto",
+    "inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 text-sm font-semibold text-slate-900 ring-1 ring-[#d1d5db] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-400 sm:w-auto",
+  onDark:
+    "inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 text-sm font-semibold text-slate-100 ring-1 ring-slate-600 hover:bg-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-400 sm:w-auto",
 } as const
 
 export function LandingApkCta({

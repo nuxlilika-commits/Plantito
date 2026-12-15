@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import { Fraunces } from "next/font/google"
 import {
   BanknoteArrowDown,
   ChevronDown,
@@ -12,97 +11,93 @@ import {
 
 import { cn } from "cn"
 
-const display = Fraunces({
-  subsets: ["latin"],
-  weight: ["600", "700"],
-})
-
 const STEPS = [
   {
     id: "deposit",
     step: "01",
-    title: "Deposit",
+    title: "Deposit funds",
     icon: BanknoteArrowDown,
-    body: "Add funds to your Deposit balance. This is the balance used to start growth plans—not for withdrawals.",
+    body: "Open Wallet → Deposit, enter an amount, and confirm. Approved funds sit in Deposit so you can buy plant plans. Deposit is not for withdrawals.",
   },
   {
     id: "plan",
     step: "02",
-    title: "Start a plan",
+    title: "Buy a plant plan",
     icon: Package,
-    body: "Choose an available growth plan and fund it from Deposit. Your plan then runs on a clear timer.",
+    body: "Open Buy Seeds, choose an unlocked plant, and pay from Deposit. Each package is a plant that grows on a real timer.",
   },
   {
     id: "claim",
     step: "03",
-    title: "Claim harvest",
+    title: "Claim harvests",
     icon: Sprout,
-    body: "Track progress on Plant. When a harvest unlocks, claim it and the amount moves to Earnings.",
+    body: "Open Plant and tap harvest bubbles when they appear. Each claim moves money into Wallet → Earnings.",
   },
   {
     id: "withdraw",
     step: "04",
-    title: "Withdraw",
+    title: "Withdraw Earnings",
     icon: WalletCards,
-    body: "Request a payout from Earnings only. Deposit stays reserved for funding plans.",
+    body: "Request a payout from Earnings only. Finish your current plant before the next plan unlocks.",
   },
 ] as const
 
 export function LandingHowItWorks() {
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<string | null>("deposit")
 
   return (
     <section
-      id="rewards"
-      className="scroll-mt-24 px-4 py-8 sm:px-8 sm:py-10"
+      id="how-it-works"
+      className="scroll-mt-24 px-3 py-6 sm:px-6 sm:py-10"
     >
-      <div className="mx-auto max-w-6xl">
-        <h2
-          className={`text-balance text-[1.5rem] font-semibold tracking-tight text-[#1c2418] sm:text-3xl ${display.className}`}
-        >
+      <div className="mx-auto max-w-5xl">
+        <h2 className="font-brand text-balance text-[1.5rem] font-bold tracking-tight text-slate-950 sm:text-3xl">
           How it works
         </h2>
+        <p className="mt-2 max-w-lg text-sm leading-6 text-slate-600">
+          The same loop you follow inside the app.
+        </p>
 
-        <ul className="mt-4 overflow-hidden rounded-2xl bg-white ring-1 ring-neutral-950/6">
+        <ul className="mt-4 overflow-hidden border border-[#d1d5db] bg-white sm:mt-5">
           {STEPS.map((item) => {
             const Icon = item.icon
             const open = openId === item.id
             return (
               <li
                 key={item.id}
-                className="border-b border-neutral-950/8 last:border-b-0"
+                className="border-b border-[#d1d5db] last:border-b-0"
               >
                 <button
                   type="button"
                   aria-expanded={open}
-                  className="flex w-full items-center gap-3 px-3.5 py-3.5 text-left sm:px-4"
+                  className="flex min-h-14 w-full items-center gap-3 px-3.5 py-3.5 text-left hover:bg-[#f4f7f0] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-lime-400 sm:min-h-0 sm:gap-3 sm:px-4 sm:py-4"
                   onClick={() =>
                     setOpenId((current) =>
                       current === item.id ? null : item.id,
                     )
                   }
                 >
-                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#e7efdf] text-[#5f7a4f]">
+                  <span className="inline-flex size-10 shrink-0 items-center justify-center bg-lime-400/15 text-lime-700">
                     <Icon className="size-4" aria-hidden="true" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-mono text-[10px] tracking-[0.16em] text-[#5f7a4f]">
+                    <span className="block font-mono text-[10px] tracking-[0.16em] text-lime-700">
                       {item.step}
                     </span>
-                    <span className="block text-sm font-semibold tracking-tight text-[#1c2418] sm:text-[0.95rem]">
+                    <span className="block text-[15px] font-semibold tracking-tight text-slate-950 sm:text-base">
                       {item.title}
                     </span>
                   </span>
                   <ChevronDown
                     aria-hidden
                     className={cn(
-                      "size-4 shrink-0 text-neutral-500",
+                      "size-5 shrink-0 text-slate-500 sm:size-4",
                       open && "rotate-180",
                     )}
                   />
                 </button>
                 {open ? (
-                  <p className="px-3.5 pb-3.5 text-sm leading-6 text-neutral-600 sm:px-4 sm:pl-[3.75rem]">
+                  <p className="bg-[#f4f7f0] px-3.5 pb-4 text-sm leading-6 text-slate-700 sm:px-4 sm:pl-[4.25rem]">
                     {item.body}
                   </p>
                 ) : null}
