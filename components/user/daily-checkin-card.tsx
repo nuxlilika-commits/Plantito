@@ -50,6 +50,19 @@ export function DailyCheckInCard({
   const [claiming, setClaiming] = useState(false)
   const streakDay = status?.streakDay ?? 1
   const todayReward = getDailyRewardForDay(streakDay)
+  const firstVisibleDay = Math.max(1, streakDay - (checkInSlots.length - 1))
+  const recentDays = checkInSlots.map((slot) => firstVisibleDay + slot)
+  const completedDays = status
+    ? Math.min(
+        status.claimedToday
+          ? streakDay - firstVisibleDay + 1
+          : streakDay - firstVisibleDay,
+        checkInSlots.length,
+      )
+    : 0
+  const progressPercent = status
+    ? Math.max(0, ((completedDays - 1) / (checkInSlots.length - 1)) * 100)
+    : 0
 
   async function onClaim() {
     if (!status || status.claimedToday || claiming) return
@@ -76,73 +89,60 @@ export function DailyCheckInCard({
       <article
         aria-label="Daily check-in reward"
         className={cn(
-          "flex min-h-14 min-w-0 shrink-0 items-center gap-3 bg-slate-800/80 px-3.5 py-3",
+          "flex min-h-14 min-w-0 shrink-0 items-center gap-2.5 bg-slate-800/80 px-3 py-2.5",
           className,
         )}
       >
-        <div className="min-w-0 flex-1">
-          <p className="text-base font-semibold text-slate-100">
-            Daily check-in
-          </p>
-          <p className="mt-0.5 truncate text-sm text-slate-400">
-            {error
-              ? "Could not load check-in."
-              : !status
-                ? "Checking your streak…"
-                : status.claimedToday
-                  ? `${streakDay}-day streak · claimed today`
-                  : `Day ${streakDay} · ${compactPesoFormatter.format(todayReward)} ready`}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={
-            error
-              ? () => void refresh()
-              : status?.claimedToday
-                ? undefined
-                : onClaim
-          }
-          disabled={error ? false : !status || status.claimedToday || claiming}
-          className={cn(
-            "inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-4 text-sm font-semibold transition-colors",
-            status?.claimedToday
-              ? "bg-slate-950 text-slate-300 ring-1 ring-slate-700/70"
-              : "bg-lime-400 text-slate-950 hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-60",
-          )}
+        <div
+          role="group"
+          aria-label="Recent check-in days"
+          className="flex min-w-0 flex-1 items-center gap-1"
         >
-          {claiming ? (
-            "Claiming…"
-          ) : status?.claimedToday ? (
-            <>
-              <Check className="size-4" aria-hidden />
-              Done
-            </>
-          ) : error ? (
-            "Try again"
-          ) : status ? (
-            "Claim"
-          ) : (
-            "…"
-          )}
-        </button>
+          {recentDays.map((day) => {
+            const completed =
+              status != null &&
+              (day < streakDay || (day === streakDay && status.claimedToday))
+            const active =
+              status != null && !status.claimedToday && day === streakDay
+
+            return (
+              <span
+                key={day}
+                aria-current={active ? "step" : undefined}
+                aria-label={`Day ${day}${completed ? ", claimed" : active ? ", available today" : ""}`}
+                className={cn(
+                  "inline-flex min-h-9 min-w-0 flex-1 items-center justify-center gap-0.5 px-1 text-[11px] font-semibold tabular-nums ring-1",
+                  completed
+                    ? "bg-lime-400/15 text-lime-300 ring-lime-400/25"
+                    : active
+                      ? "bg-lime-400 text-slate-950 ring-lime-300"
+                      : "bg-slate-950/40 text-slate-500 ring-slate-700/50",
+                )}
+              >
+                {completed ? (
+                  <Check className="size-3 shrink-0" strokeWidth={3} aria-hidden />
+                ) : null}
+                <span className="truncate">D{day}</span>
+              </span>
+            )
+          })}
+        </div>
+        {status?.claimedToday ? null : (
+          <button
+            type="button"
+            onClick={error ? () => void refresh() : onClaim}
+            disabled={error ? false : !status || claiming}
+            className={cn(
+              "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 px-3 text-sm font-semibold transition-colors",
+              "bg-lime-400 text-slate-950 hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-60",
+            )}
+          >
+            {claiming ? "…" : error ? "Retry" : status ? compactPesoFormatter.format(todayReward) : "…"}
+          </button>
+        )}
       </article>
     )
   }
-
-  const firstVisibleDay = Math.max(1, streakDay - (checkInSlots.length - 1))
-  const recentDays = checkInSlots.map((slot) => firstVisibleDay + slot)
-  const completedDays = status
-    ? Math.min(
-        status.claimedToday
-          ? streakDay - firstVisibleDay + 1
-          : streakDay - firstVisibleDay,
-        checkInSlots.length,
-      )
-    : 0
-  const progressPercent = status
-    ? Math.max(0, ((completedDays - 1) / (checkInSlots.length - 1)) * 100)
-    : 0
 
   return (
     <article

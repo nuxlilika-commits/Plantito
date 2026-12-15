@@ -28,7 +28,7 @@ const NAV_ITEMS: NavItem[] = [
   { title: "Home", href: "/user/home", icon: Home },
   { title: "Buy Seeds", href: "/user/package", icon: Sprout },
   { title: "My Plant", href: "/user/plant", plant: true, featured: true },
-  { title: "My Money", href: "/user/wallet", icon: Wallet },
+  { title: "My Wallet", href: "/user/wallet", icon: Wallet },
   { title: "History", href: "/user/transaction", icon: ReceiptText },
 ]
 
@@ -142,7 +142,7 @@ export function UserBottomNav() {
     <nav
       ref={navRef}
       aria-label="Primary"
-      className="relative z-30 shrink-0 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5"
+      className="relative z-30 shrink-0 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 shadow-[0_-8px_24px_rgba(31,44,28,0.08)]"
     >
       <svg
         aria-hidden
@@ -152,13 +152,13 @@ export function UserBottomNav() {
       >
         <path
           d={cradle.fill}
-          fill="rgb(2 6 23 / 0.95)"
+          fill="#ebe6dc"
           fillRule="evenodd"
         />
         <path
           d={cradle.top}
           fill="none"
-          stroke="rgb(51 65 85 / 0.95)"
+          stroke="rgb(31 44 28 / 0.14)"
           strokeWidth={1}
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -206,8 +206,8 @@ export function UserBottomNav() {
                     className={cn(
                       "size-6 shrink-0 transition-colors",
                       active
-                        ? "text-lime-300"
-                        : "text-slate-400 group-hover:text-slate-200",
+                        ? "text-lime-700"
+                        : "text-slate-500 group-hover:text-slate-50",
                     )}
                     strokeWidth={active ? 2.35 : 2.1}
                     aria-hidden
@@ -216,7 +216,7 @@ export function UserBottomNav() {
                 <span
                   className={cn(
                     "max-w-full truncate text-[11px] leading-tight font-semibold tracking-wide",
-                    active ? "text-lime-200" : "text-slate-300",
+                    active ? "text-lime-700" : "text-slate-500",
                   )}
                 >
                   {item.title}

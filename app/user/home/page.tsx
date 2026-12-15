@@ -4,19 +4,16 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { ChevronRight, Sprout } from "lucide-react"
 
-import { PayYamanLogo } from "@/components/admin/pay-yaman-logo"
-import { PlantitoBrand } from "@/components/admin/plantito-brand"
 import { PlantMatureImage } from "@/components/plants/PlantMatureImage"
 import { DailyCheckInCard } from "@/components/user/daily-checkin-card"
 import { HomePromoCarousel } from "@/components/user/home-promo-carousel"
 import { HomeReferralCard } from "@/components/user/home-referral-card"
-import { MemberAvatar } from "@/components/user/member-avatar"
+import { MemberHeaderAvatar } from "@/components/user/member-header-avatar"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { useMemberPlant } from "@/components/user/member-plant-context"
 import { useSharedResource } from "@/hooks/use-shared-resource"
 import { useWalletState } from "@/hooks/use-wallet-state"
-import type { WalletActivity } from "@/lib/mock/wallet"
 import {
   gardenResource,
   gardenStatusResource,
@@ -25,6 +22,7 @@ import {
 import { buildPlantPackageBoardsFromState } from "@/lib/mock/milestone-plans"
 import { expirePackageNotes } from "@/lib/mock/packages"
 import { formatCountdown } from "@/lib/mock/plant"
+import type { PlantSkin } from "@/lib/mock/plant-species"
 import {
   careStageCopy,
   getPlantCareStage,
@@ -44,33 +42,6 @@ const pesoWholeFormatter = new Intl.NumberFormat("en-PH", {
   currency: "PHP",
   maximumFractionDigits: 0,
 })
-
-function getPortfolioTotals(transactions: WalletActivity[]) {
-  const completed = transactions.filter(
-    (item) => item.status === "completed" && Number.isFinite(item.amount),
-  )
-
-  const invested = completed.reduce((total, item) => {
-    if (item.kind !== "package") return total
-    const recordedAmount = item.details?.investedAmount
-    const amount =
-      typeof recordedAmount === "number" && Number.isFinite(recordedAmount)
-        ? Math.max(0, recordedAmount)
-        : Math.abs(item.amount)
-    return total + amount
-  }, 0)
-
-  const earnings = completed.reduce((total, item) => {
-    if (item.kind !== "earning") return total
-    const investedAmount = item.details?.investedAmount
-    if (typeof investedAmount !== "number" || !Number.isFinite(investedAmount)) {
-      return total
-    }
-    return total + Math.max(0, item.amount - investedAmount)
-  }, 0)
-
-  return { invested, earnings }
-}
 
 export default function UserHomePage() {
   const { wallet, loading: walletLoading, error: walletError } = useWalletState()
@@ -95,73 +66,69 @@ export default function UserHomePage() {
   const claimableCount = plant?.harvestClaimableCount ?? 0
   const claimableAmount = plant?.harvestClaimableAmount ?? 0
   const planProgress = Math.round((primarySession?.progress ?? 0) * 100)
-  const gardenPlants = useMemo(() => {
+  const ownedPlantRows = useMemo(() => {
+    const statusesByPurchase = new Map(
+      (gardenStatuses ?? []).map((status) => [status.purchaseId, status]),
+    )
+    const species = plant?.species ?? []
     const byName = new Map<
       string,
       {
         id: string
         name: string
         purchasedAt: string
-        imageUrl: string | null
+        imageUrl: string | undefined
+        skin: PlantSkin
+        statusLabel: string
+        needsCare: boolean
       }
     >()
-    // Dead/sealed plants stay in garden API for My Plant, but must not
-    // appear in home care — same rule as Packages (living only).
+
+    // Dead/sealed plants stay in garden API for My Plant, but home shows
+    // living owned plants only — same rule as Packages.
     for (const purchase of ownedPlants ?? []) {
       if (purchase.dead) continue
-      const key = purchase.name.trim().toLowerCase()
-      if (!byName.has(key)) {
-        byName.set(key, {
-          id: purchase.id,
-          name: purchase.name,
-          purchasedAt: purchase.purchasedAt,
-          imageUrl: purchase.imageUrl,
-        })
-      }
-    }
-    return [...byName.values()]
-  }, [ownedPlants])
-
-  const careQueue = useMemo(() => {
-    if (overlayNow === null) return []
-    const statusesByPurchase = new Map(
-      (gardenStatuses ?? []).map((status) => [status.purchaseId, status]),
-    )
-    const species = plant?.species ?? []
-    return gardenPlants
-      .map((purchase) => {
-        const status = statusesByPurchase.get(purchase.id)
-        // Match My Plant: once death grace expires, care tools are gone
-        // (sealed) — do not list as "Needs water" etc.
-        if (
-          isPlantDeadFromNeglect(
-            purchase.id,
-            purchase.purchasedAt,
-            status,
-            overlayNow,
-          )
-        ) {
-          return null
-        }
-        const stage = getPlantCareStage(
+      const status = statusesByPurchase.get(purchase.id)
+      if (
+        overlayNow !== null &&
+        isPlantDeadFromNeglect(
           purchase.id,
           purchase.purchasedAt,
           status,
           overlayNow,
         )
-        if (!stage) return null
-        const matched = species.find(({ name }) => name === purchase.name)
-        return {
-          id: purchase.id,
-          name: purchase.name,
-          stage,
-          copy: careStageCopy(stage),
-          skin: matched?.skin ?? "Sprout",
-          imageUrl: purchase.imageUrl || matched?.imageUrl || undefined,
-        }
+      ) {
+        continue
+      }
+
+      const key = purchase.name.trim().toLowerCase()
+      if (byName.has(key)) continue
+
+      const matched = species.find(({ name }) => name === purchase.name)
+      const stage =
+        overlayNow === null
+          ? null
+          : getPlantCareStage(
+              purchase.id,
+              purchase.purchasedAt,
+              status,
+              overlayNow,
+            )
+      const care = stage ? careStageCopy(stage) : null
+
+      byName.set(key, {
+        id: purchase.id,
+        name: purchase.name,
+        purchasedAt: purchase.purchasedAt,
+        imageUrl: purchase.imageUrl || matched?.imageUrl || undefined,
+        skin: matched?.skin ?? "Sprout",
+        statusLabel: care?.title ?? (purchase.completed ? "Mature" : "Growing"),
+        needsCare: Boolean(care),
       })
-      .filter((item): item is NonNullable<typeof item> => item != null)
-  }, [gardenPlants, gardenStatuses, overlayNow, plant?.species])
+    }
+
+    return [...byName.values()]
+  }, [gardenStatuses, ownedPlants, overlayNow, plant?.species])
 
   // Same death sync as My Plant so sealed plants flip to `dead` and drop off.
   useEffect(() => {
@@ -186,15 +153,10 @@ export default function UserHomePage() {
     : !plant
       ? "Checking on your garden..."
       : claimableCount > 0
-        ? `${claimableCount} plan${claimableCount === 1 ? "" : "s"} ready to harvest.`
+        ? `${claimableCount} plant${claimableCount === 1 ? "" : "s"} ready to harvest.`
         : primarySession
-          ? `${primarySession.purchase.packageName} is growing.`
-          : "Choose a plan to start growing your garden."
-  const portfolioTotals = useMemo(
-    () => getPortfolioTotals(wallet?.transactions ?? []),
-    [wallet],
-  )
-
+          ? `${primarySession.purchase.packageName} is growing — keep caring for it.`
+          : "Plant a seed, care for it daily, and claim what it earns."
   const promoBoards = useMemo(() => {
     if (!market) return []
     return buildPlantPackageBoardsFromState({
@@ -216,99 +178,74 @@ export default function UserHomePage() {
   return (
     <UserPageFrame
       gap="sm"
-      bodyClassName="!pt-3"
+      bodyClassName="!pt-3 bg-[#f4f7f0] text-slate-900"
       header={
         <UserPageHeader
           hideAvatar
           flush
-          transparent
-          showBottomRule
-          brand={
-            <span className="inline-flex min-w-0 items-center gap-2.5">
-              <PayYamanLogo className="size-9 shrink-0" />
-              <PlantitoBrand size="md" tone="on-dark" />
-            </span>
-          }
-          rightAction={
-            <Link
-              href="/user/profile"
-              aria-label="Open profile"
-              className="shrink-0 transition-opacity hover:opacity-90"
-            >
-              <MemberAvatar
-                name={wallet?.memberName?.trim() || "Member"}
-                src={wallet?.avatarUrl}
-                fallback="icon"
-                className="size-10 ring-1 ring-slate-600/70"
-              />
-            </Link>
-          }
+          transparent={false}
+          showBottomRule={false}
+          className="!py-0"
+          brand={<MemberHeaderAvatar />}
         />
       }
     >
-      <section aria-label="Welcome">
-        <h1 className="user-page-title text-white">
-          <span className="text-lime-300">Welcome back,</span>{" "}
-          {firstName}!
+      <section aria-label="Welcome" className="space-y-2.5">
+        <h1 className="font-brand text-[1.75rem] font-bold leading-[1.1] tracking-tight text-slate-50">
+          Welcome back, <span className="text-lime-700">{firstName}</span>
         </h1>
-        <p className="user-page-lead mt-1 !text-slate-100">
+        <p className="max-w-[20rem] text-[15px] leading-snug text-slate-500">
           {homeSubtitle}
         </p>
       </section>
 
       <section
         aria-label="Portfolio and referral"
-        className="min-w-0 shrink-0 overflow-hidden bg-slate-800/80"
+        className="min-w-0 shrink-0 overflow-hidden border border-[#d1d5db] bg-white p-2 shadow-[0_4px_14px_rgba(15,23,42,0.06)]"
       >
         <div className="grid grid-cols-2 items-stretch">
           {walletLoading ? (
             <p
-              className="col-span-2 px-3 py-3 text-sm text-slate-500"
+              className="col-span-2 px-3.5 py-3.5 text-sm text-slate-500"
               role="status"
             >
               Loading…
             </p>
           ) : walletError || !wallet ? (
             <p
-              className="col-span-2 px-3 py-3 text-sm text-rose-300"
+              className="col-span-2 px-3.5 py-3.5 text-sm text-rose-600"
               role="alert"
             >
               Could not load.
             </p>
           ) : (
             <>
-              <Link
-                href="/user/transaction"
-                className="flex min-h-16 min-w-0 flex-col justify-center px-3 py-3.5 transition-colors hover:bg-slate-800"
-              >
-                <p className="text-xs font-semibold text-slate-400">
-                  Invested
+              <div className="flex min-h-[4.25rem] min-w-0 flex-col justify-center px-3.5 py-3.5">
+                <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                  Credits
                 </p>
                 <p
-                  className="mt-1.5 truncate text-lg font-semibold leading-none tabular-nums text-slate-50"
-                  title={pesoWholeFormatter.format(portfolioTotals.invested)}
+                  className="mt-1.5 truncate text-xl font-semibold leading-none tabular-nums text-slate-50"
+                  title={pesoWholeFormatter.format(wallet.deposit)}
                 >
-                  {pesoCompactFormatter.format(portfolioTotals.invested)}
+                  {pesoCompactFormatter.format(wallet.deposit)}
                 </p>
-              </Link>
-              <Link
-                href="/user/wallet"
-                className="flex min-h-16 min-w-0 flex-col justify-center border-l border-slate-700/60 px-3 py-3.5 transition-colors hover:bg-slate-800"
-              >
-                <p className="text-xs font-semibold text-slate-400">
-                  Earnings
+              </div>
+              <div className="flex min-h-[4.25rem] min-w-0 flex-col justify-center border-l border-[#d1d5db] px-3.5 py-3.5">
+                <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                  Withdrawable
                 </p>
                 <p
-                  className="mt-1.5 truncate text-lg font-semibold leading-none tabular-nums text-lime-300"
-                  title={pesoWholeFormatter.format(portfolioTotals.earnings)}
+                  className="mt-1.5 truncate text-xl font-semibold leading-none tabular-nums text-lime-700"
+                  title={pesoWholeFormatter.format(wallet.earnings)}
                 >
-                  {pesoCompactFormatter.format(portfolioTotals.earnings)}
+                  {pesoCompactFormatter.format(wallet.earnings)}
                 </p>
-              </Link>
+              </div>
             </>
           )}
         </div>
-        <div className="border-t border-slate-700/60">
+        <div className="border-t border-[#d1d5db]">
           <HomeReferralCard />
         </div>
       </section>
@@ -384,32 +321,32 @@ export default function UserHomePage() {
         </section>
       ) : null}
 
-      <section aria-label="Garden care" className="space-y-2">
+      <section aria-label="My plants" className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-slate-100">
-            Needs care
+            My plants
           </h2>
           <Link
             href="/user/plant"
             className="inline-flex min-h-10 items-center rounded-full bg-slate-950 px-3.5 py-1.5 text-sm font-medium text-slate-200 ring-1 ring-slate-800/80 transition-colors hover:bg-slate-900 hover:text-slate-50"
           >
-            Visit plants
+            Open garden
           </Link>
         </div>
 
         {gardenError || gardenStatusError ? (
           <p className="text-base text-rose-300" role="alert">
-            Could not load garden care.
+            Could not load your plants.
           </p>
-        ) : ownedPlants == null || overlayNow === null ? (
-          <p className="text-base text-slate-400">Checking your plants…</p>
-        ) : gardenPlants.length === 0 ? (
+        ) : ownedPlants == null ? (
+          <p className="text-base text-slate-400">Loading your plants…</p>
+        ) : ownedPlantRows.length === 0 ? (
           <div className="bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
             <p className="text-base font-medium text-slate-200">
               No plants in your garden yet
             </p>
             <p className="mt-1.5 text-sm text-slate-400">
-              Buy a plan and care reminders for your plants will show up here.
+              Buy a seed and your plants will show up here.
             </p>
             <Link
               href="/user/package"
@@ -418,18 +355,9 @@ export default function UserHomePage() {
               Buy Seeds
             </Link>
           </div>
-        ) : careQueue.length === 0 ? (
-          <div className="bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
-            <p className="text-base font-medium text-slate-200">
-              All plants look healthy
-            </p>
-            <p className="mt-1.5 text-sm text-slate-400">
-              Come back when a plant needs water, trimming, or protection.
-            </p>
-          </div>
         ) : (
           <ul className="overflow-hidden bg-slate-800/55">
-            {careQueue.map((item) => (
+            {ownedPlantRows.map((item) => (
               <li
                 key={item.id}
                 className="border-b border-slate-700/50 last:border-b-0"
@@ -454,12 +382,14 @@ export default function UserHomePage() {
                       {item.name}
                     </span>
                     <span className="mt-0.5 block text-sm text-slate-400">
-                      {item.copy.title}
+                      {item.statusLabel}
                     </span>
                   </span>
-                  <span className="shrink-0 text-sm font-semibold text-lime-300">
-                    {item.copy.action}
-                  </span>
+                  {item.needsCare ? (
+                    <span className="shrink-0 text-sm font-semibold text-lime-300">
+                      Needs care
+                    </span>
+                  ) : null}
                   <ChevronRight
                     className="size-5 shrink-0 text-slate-500"
                     aria-hidden

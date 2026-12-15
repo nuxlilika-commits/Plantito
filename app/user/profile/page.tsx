@@ -67,17 +67,17 @@ export default function ProfilePage() {
     <UserPageFrame
       gap="none"
       withBottomNav={false}
-      bodyClassName="!px-0 !pt-0"
+      bodyClassName="!px-0 !pt-0 bg-[#f4f7f0] text-slate-900"
       header={
         <ProfileChromeHeader
           title="My Profile"
-          backHref="/user/plant"
-          backLabel="Back to plant"
+          backHref="/user/home"
+          backLabel="Back to home"
           right={
             <Link
               href="/user/settings"
               aria-label="Settings"
-              className="inline-flex size-10 items-center justify-center rounded-full text-slate-950/85 transition-colors hover:bg-slate-950/10"
+              className="inline-flex size-10 items-center justify-center rounded-full bg-slate-950/10 text-slate-950/85 transition-colors hover:bg-slate-950/15"
             >
               <Settings className="size-5" strokeWidth={1.75} aria-hidden />
             </Link>
@@ -90,7 +90,7 @@ export default function ProfilePage() {
           <MemberAvatar
             name={account.memberName}
             src={account.avatarUrl}
-            className="size-[4.5rem] shrink-0 ring-2 ring-lime-400/35 ring-offset-2 ring-offset-slate-900"
+            className="size-[4.5rem] shrink-0 ring-2 ring-white shadow-[0_1px_3px_rgba(16,23,15,0.28)]"
             fallbackClassName="text-[1.25rem]"
           />
 
@@ -101,13 +101,13 @@ export default function ProfilePage() {
               </h2>
               <Link
                 href="/user/profile/edit"
-                className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide text-lime-300 ring-1 ring-lime-400/35 transition-colors hover:bg-lime-400/10 hover:text-lime-200"
+                className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide text-lime-700 ring-1 ring-[#d1d5db] transition-colors hover:bg-white hover:text-lime-400"
               >
                 Edit
               </Link>
             </div>
 
-            <p className="mt-1.5 truncate text-sm text-slate-400">
+            <p className="mt-1.5 truncate text-sm text-slate-500">
               @{account.username}
             </p>
 
@@ -125,7 +125,7 @@ export default function ProfilePage() {
 
         <nav
           aria-label="Account"
-          className="overflow-hidden bg-slate-800/70"
+          className="overflow-hidden border border-[#d1d5db] bg-white shadow-[0_4px_14px_rgba(15,23,42,0.06)]"
         >
           {MENU.map((item, index) => {
             const Icon = item.icon
@@ -134,11 +134,11 @@ export default function ProfilePage() {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "group flex items-center gap-3.5 px-3.5 py-3.5 transition-colors hover:bg-slate-800",
-                  index > 0 ? "border-t border-slate-700/60" : null,
+                  "group flex items-center gap-3.5 px-3.5 py-3.5 transition-colors hover:bg-[#f4f7f0]",
+                  index > 0 ? "border-t border-[#d1d5db]" : null,
                 )}
               >
-                <span className="inline-flex size-10 shrink-0 items-center justify-center bg-slate-950/45 text-lime-300 ring-1 ring-slate-700/70 transition-colors group-hover:bg-lime-400/10 group-hover:ring-lime-400/30">
+                <span className="inline-flex size-10 shrink-0 items-center justify-center bg-[#f4f7f0] text-lime-700 ring-1 ring-[#d1d5db] transition-colors group-hover:bg-white">
                   <Icon className="size-5" strokeWidth={1.75} aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -150,7 +150,7 @@ export default function ProfilePage() {
                   </span>
                 </span>
                 <ChevronRight
-                  className="size-4 shrink-0 text-slate-600 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-400"
+                  className="size-4 shrink-0 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-50"
                   aria-hidden
                 />
               </Link>

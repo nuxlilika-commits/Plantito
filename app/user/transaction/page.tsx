@@ -20,6 +20,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { MemberHeaderAvatar } from "@/components/user/member-header-avatar"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { WalletTransactionDetailDrawer } from "@/components/user/wallet-transaction-detail-drawer"
@@ -58,7 +59,7 @@ export default function TransactionPage() {
 
   return (
     <UserPageFrame
-      bodyClassName="overflow-hidden"
+      bodyClassName="overflow-hidden bg-[#f4f7f0] text-slate-900"
       header={
         <UserPageHeader
           hideAvatar
@@ -66,26 +67,31 @@ export default function TransactionPage() {
           transparent={false}
           showBottomRule={false}
           className="!py-0"
-          brand={
-            <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
-              History
-            </h1>
-          }
+          brand={<MemberHeaderAvatar srOnlyLabel="History" />}
         />
       }
     >
+      <section aria-label="History" className="shrink-0 space-y-2.5">
+        <h1 className="font-brand text-[1.75rem] font-bold leading-[1.1] tracking-tight text-slate-50">
+          My <span className="text-lime-700">History</span>
+        </h1>
+        <p className="max-w-[20rem] text-[15px] leading-snug text-slate-500">
+          Deposits, plans, harvests, and cash-outs in one place.
+        </p>
+      </section>
+
       {error ? (
-        <p className="text-base text-rose-300" role="alert">
+        <p className="text-base text-rose-700" role="alert">
           Could not load history: {error}
         </p>
       ) : transactions === null ? (
-        <p className="text-base text-slate-400">Loading history…</p>
+        <p className="text-base text-slate-500">Loading history…</p>
       ) : transactions.length === 0 ? (
-        <div className="bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
-          <p className="text-base font-medium text-slate-200">
+        <div className="bg-white px-4 py-8 text-center shadow-[0_6px_18px_rgba(31,44,28,0.08)]">
+          <p className="text-base font-medium text-slate-50">
             No history yet
           </p>
-          <p className="mt-1.5 text-sm text-slate-400">
+          <p className="mt-1.5 text-sm text-slate-500">
             Deposits, plans, harvests, and cash-outs will show up here.
           </p>
           <Link
@@ -100,7 +106,7 @@ export default function TransactionPage() {
           <div className="relative shrink-0">
             <Search
               aria-hidden
-              className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-slate-500"
             />
             <Input
               value={query}
@@ -108,8 +114,8 @@ export default function TransactionPage() {
               placeholder="Search history"
               aria-label="Search history"
               className={cn(
-                "h-12 rounded-none border-slate-700 bg-slate-900/60 py-2.5 pl-11 text-base text-slate-100 placeholder:text-slate-500",
-                "focus-visible:border-slate-600 focus-visible:ring-0",
+                "h-12 rounded-none border-0 bg-white py-2.5 pl-11 text-base text-slate-50 shadow-[0_6px_18px_rgba(31,44,28,0.08)] placeholder:text-slate-600",
+                "focus-visible:ring-0",
                 selectedDate ? "pr-28" : kindFilter !== "all" ? "pr-24" : "pr-14",
               )}
             />
@@ -121,7 +127,7 @@ export default function TransactionPage() {
                   size="icon"
                   onClick={() => setSelectedDate(undefined)}
                   aria-label="Clear date filter"
-                  className="size-11 text-slate-300 hover:bg-slate-800 hover:text-slate-50"
+                  className="size-11 text-slate-500 hover:bg-slate-100 hover:text-slate-50"
                 >
                   <X className="size-4" aria-hidden />
                 </Button>
@@ -135,8 +141,8 @@ export default function TransactionPage() {
                     aria-label="Filter history"
                     aria-pressed={kindFilter !== "all"}
                     className={cn(
-                      "size-11 text-slate-300 hover:bg-slate-800 hover:text-slate-50",
-                      kindFilter !== "all" && "text-cyan-300 hover:text-cyan-200",
+                      "size-11 text-slate-500 hover:bg-slate-100 hover:text-slate-50",
+                      kindFilter !== "all" && "text-lime-700 hover:text-lime-700",
                     )}
                   >
                     <Filter className="size-5" aria-hidden />
@@ -174,8 +180,8 @@ export default function TransactionPage() {
                     }
                     aria-pressed={Boolean(selectedDate)}
                     className={cn(
-                      "size-11 text-slate-300 hover:bg-slate-800 hover:text-slate-50",
-                      selectedDate && "text-cyan-300 hover:text-cyan-200",
+                      "size-11 text-slate-500 hover:bg-slate-100 hover:text-slate-50",
+                      selectedDate && "text-lime-700 hover:text-lime-700",
                     )}
                   >
                     <CalendarDays className="size-5" aria-hidden />
@@ -202,16 +208,16 @@ export default function TransactionPage() {
           </div>
 
           {filtered.length === 0 ? (
-            <div className="bg-slate-800/50 px-4 py-8 text-center ring-1 ring-slate-700/60">
-              <p className="text-base font-medium text-slate-200">
+            <div className="bg-white px-4 py-8 text-center shadow-[0_6px_18px_rgba(31,44,28,0.08)]">
+              <p className="text-base font-medium text-slate-50">
                 No matching history
               </p>
-              <p className="mt-1.5 text-sm text-slate-400">
+              <p className="mt-1.5 text-sm text-slate-500">
                 Try another search or clear the date filter.
               </p>
             </div>
           ) : (
-            <ul className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-slate-800/55">
+            <ul className="history-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-white shadow-[0_6px_18px_rgba(31,44,28,0.08)]">
               {filtered.map((item) => (
                 <WalletTransactionRow
                   key={item.id}

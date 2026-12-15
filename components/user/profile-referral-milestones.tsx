@@ -128,15 +128,27 @@ export function ProfileReferralMilestones() {
   }
 
   return (
-    <section
-      aria-label="Refer friends"
-      className="overflow-hidden bg-slate-800/70 ring-1 ring-slate-700/60"
-    >
-      <div className="flex min-h-16 min-w-0 items-center gap-3 border-b border-slate-700/50 px-3.5 py-3.5">
-        <Link href="/user/referral" className="min-w-0 flex-1">
-          <p className="text-xs font-semibold text-slate-400">Refer friends</p>
+    <div className="space-y-2.5">
+      <div className="flex justify-end">
+        <Link
+          href="/user/referral"
+          className="inline-flex h-8 items-center bg-lime-400 px-3 text-xs font-semibold text-slate-950 transition-colors hover:bg-lime-300"
+        >
+          Referral Tree
+        </Link>
+      </div>
+
+      <section
+        aria-label="Refer friends"
+        className="overflow-hidden border border-[#d1d5db] bg-white shadow-[0_4px_14px_rgba(15,23,42,0.06)]"
+      >
+      <div className="flex min-h-16 min-w-0 items-center gap-3 border-b border-[#d1d5db] px-3.5 py-3.5">
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+            Refer friends
+          </p>
           {error ? (
-            <p className="mt-1 text-sm text-rose-300" role="alert">
+            <p className="mt-1 text-sm text-rose-600" role="alert">
               Unavailable
             </p>
           ) : summary ? (
@@ -148,7 +160,7 @@ export function ProfileReferralMilestones() {
               Loading…
             </p>
           )}
-        </Link>
+        </div>
 
         {summary ? (
           <div className="flex shrink-0 items-center gap-1">
@@ -158,7 +170,7 @@ export function ProfileReferralMilestones() {
               aria-label={
                 copied ? "Referral link copied" : "Copy referral link"
               }
-              className="inline-flex size-10 items-center justify-center text-slate-300 transition-colors hover:bg-slate-950/55 hover:text-slate-50"
+              className="inline-flex size-10 items-center justify-center text-slate-500 transition-colors hover:bg-[#f4f7f0] hover:text-slate-50"
             >
               {copied ? (
                 <Check className="size-4" aria-hidden />
@@ -170,7 +182,7 @@ export function ProfileReferralMilestones() {
               type="button"
               onClick={onShare}
               aria-label="Share referral invite"
-              className="inline-flex size-10 items-center justify-center text-slate-300 transition-colors hover:bg-slate-950/55 hover:text-slate-50"
+              className="inline-flex size-10 items-center justify-center text-slate-500 transition-colors hover:bg-[#f4f7f0] hover:text-slate-50"
             >
               <Share2 className="size-4" aria-hidden />
             </button>
@@ -179,14 +191,14 @@ export function ProfileReferralMilestones() {
       </div>
 
       <table className="w-full text-sm">
-        <thead className="bg-slate-950/40 text-left text-xs text-slate-500">
+        <thead className="bg-[#f4f7f0] text-left text-xs text-slate-500">
           <tr>
             <th className="px-3.5 py-2 font-medium">Level</th>
             <th className="px-3.5 py-2 font-medium">Rate</th>
             <th className="px-3.5 py-2 text-right font-medium">Amount</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-700/50">
+        <tbody className="divide-y divide-[#d1d5db]">
           {commissionLevels.map((level) => {
             const canClaim = level.claimableAmount > 0
             const amount = canClaim
@@ -198,16 +210,16 @@ export function ProfileReferralMilestones() {
             return (
               <tr
                 key={level.level}
-                className={cn(isHighlighted ? "bg-lime-400/15" : null)}
+                className={cn(isHighlighted ? "bg-lime-400/10" : null)}
               >
                 <td
                   className={cn(
                     "px-3.5 py-2.5",
                     isHighlighted
-                      ? "font-semibold text-lime-300"
+                      ? "font-semibold text-lime-700"
                       : amount > 0
                         ? "font-semibold text-slate-50"
-                        : "text-slate-400",
+                        : "text-slate-500",
                   )}
                 >
                   {level.level === 1 ? "Direct" : level.level}
@@ -216,8 +228,8 @@ export function ProfileReferralMilestones() {
                   className={cn(
                     "px-3.5 py-2.5 tabular-nums",
                     isHighlighted
-                      ? "font-medium text-lime-300"
-                      : "text-slate-400",
+                      ? "font-medium text-lime-700"
+                      : "text-slate-500",
                   )}
                 >
                   {level.rate}%
@@ -244,9 +256,9 @@ export function ProfileReferralMilestones() {
                       className={cn(
                         "tabular-nums",
                         isHighlighted
-                          ? "font-semibold text-lime-300"
+                          ? "font-semibold text-lime-700"
                           : amount > 0
-                            ? "text-slate-100"
+                            ? "text-slate-50"
                             : "text-slate-500",
                       )}
                     >
@@ -259,6 +271,7 @@ export function ProfileReferralMilestones() {
           })}
         </tbody>
       </table>
-    </section>
+      </section>
+    </div>
   )
 }

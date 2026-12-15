@@ -8,6 +8,7 @@ import { Bell } from "lucide-react"
 import { MemberNotificationsList } from "@/components/user/member-notifications-list"
 import {
   Popover,
+  PopoverArrow,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
@@ -51,7 +52,7 @@ export function UserHeaderNotifications({
           onLime
             ? cn(
                 compact ? "size-9" : "size-10",
-                "text-slate-950/85 hover:bg-slate-950/10",
+                "bg-slate-950/10 text-slate-950/85 hover:bg-slate-950/15",
               )
             : cn(
                 compact ? "size-9" : "size-10",
@@ -80,51 +81,62 @@ export function UserHeaderNotifications({
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        sideOffset={8}
-        className="w-[min(22rem,calc(100vw-1.5rem))] gap-0 overflow-hidden rounded-none border-0 bg-slate-900 p-0 text-slate-100 shadow-[0_16px_40px_rgba(0,0,0,0.45)] ring-1 ring-slate-700/70"
+        side="bottom"
+        sideOffset={10}
+        alignOffset={-4}
+        avoidCollisions={false}
+        className="w-[min(20rem,calc(430px-1.5rem))] gap-0 overflow-visible rounded-xl border-0 bg-transparent p-0 text-slate-900 shadow-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
       >
-        <div className="flex items-center justify-between gap-2 border-b border-slate-700/60 px-3 py-2.5">
-          <p className="text-sm font-semibold text-slate-50">Notifications</p>
-          {unreadCount > 0 ? (
-            <button
-              type="button"
-              onClick={markAllAsRead}
-              className="text-[11px] font-semibold text-lime-300 transition-colors hover:text-lime-200"
-            >
-              Mark all as read
-            </button>
-          ) : (
-            <p className="text-[11px] font-medium text-slate-500">
-              Wallet · Garden
-            </p>
-          )}
-        </div>
+        <PopoverArrow
+          width={14}
+          height={8}
+          className="fill-[#f4f7f0]"
+        />
+        <div className="overflow-hidden rounded-xl bg-white shadow-[0_10px_28px_rgba(31,44,28,0.2)]">
+          <div className="flex items-center justify-between gap-2 bg-[#f4f7f0] px-3 py-2.5">
+            <p className="text-sm font-semibold text-slate-50">Notifications</p>
+            {unreadCount > 0 ? (
+              <button
+                type="button"
+                onClick={markAllAsRead}
+                className="text-[11px] font-semibold text-lime-700 transition-colors hover:text-lime-400"
+              >
+                Mark all as read
+              </button>
+            ) : (
+              <p className="text-[11px] font-medium text-slate-500">
+                Wallet · Garden
+              </p>
+            )}
+          </div>
 
-        <div className="max-h-[min(22rem,50vh)] overflow-y-auto">
-          {loading && preview.length === 0 ? (
-            <p className="px-3 py-6 text-center text-sm text-slate-400">
-              Loading…
-            </p>
-          ) : (
-            <MemberNotificationsList
-              items={preview}
-              unreadIds={unreadIds}
-              hrefForItem={() => "/user/notifications"}
-              onItemClick={() => setOpen(false)}
-              emptyLabel="No notifications yet"
-            />
-          )}
-        </div>
+          <div className="max-h-[min(20rem,48vh)] overflow-y-auto bg-white">
+            {loading && preview.length === 0 ? (
+              <p className="px-3 py-6 text-center text-sm text-slate-500">
+                Loading…
+              </p>
+            ) : (
+              <MemberNotificationsList
+                items={preview}
+                unreadIds={unreadIds}
+                hrefForItem={() => "/user/notifications"}
+                onItemClick={() => setOpen(false)}
+                emptyLabel="No notifications yet"
+                tone="light"
+              />
+            )}
+          </div>
 
-        <Link
-          href="/user/notifications"
-          onClick={() => setOpen(false)}
-          className="block border-t border-slate-700/60 px-3 py-3 text-center text-sm font-semibold text-lime-300 transition-colors hover:bg-slate-800/80 hover:text-lime-200"
-        >
-          {items.length > PREVIEW_LIMIT
-            ? `View all ${items.length} notifications`
-            : "Open notifications"}
-        </Link>
+          <Link
+            href="/user/notifications"
+            onClick={() => setOpen(false)}
+            className="block bg-[#f4f7f0] px-3 py-2.5 text-center text-sm font-semibold text-lime-700 transition-colors hover:bg-[#eaf3e6] hover:text-lime-400"
+          >
+            {items.length > PREVIEW_LIMIT
+              ? `View all ${items.length} notifications`
+              : "Open notifications"}
+          </Link>
+        </div>
       </PopoverContent>
     </Popover>
   )

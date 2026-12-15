@@ -11,13 +11,31 @@ import { cn } from "cn"
 
 function NotificationIcon({
   category,
+  light,
 }: {
   category: MemberNotification["category"]
+  light?: boolean
 }) {
   if (category === "wallet") {
-    return <Wallet className="size-4 shrink-0 text-lime-300" aria-hidden />
+    return (
+      <Wallet
+        className={cn(
+          "size-4 shrink-0",
+          light ? "text-lime-700" : "text-lime-300",
+        )}
+        aria-hidden
+      />
+    )
   }
-  return <Leaf className="size-4 shrink-0 text-cyan-300" aria-hidden />
+  return (
+    <Leaf
+      className={cn(
+        "size-4 shrink-0",
+        light ? "text-cyan-400" : "text-cyan-300",
+      )}
+      aria-hidden
+    />
+  )
 }
 
 export function MemberNotificationsList({
@@ -27,6 +45,7 @@ export function MemberNotificationsList({
   onItemClick,
   emptyLabel = "No notifications yet",
   className,
+  tone = "dark",
 }: {
   items: MemberNotification[]
   unreadIds?: Set<string>
@@ -35,15 +54,30 @@ export function MemberNotificationsList({
   onItemClick?: (item: MemberNotification) => void
   emptyLabel?: string
   className?: string
+  tone?: "dark" | "light"
 }) {
+  const light = tone === "light"
+
   if (items.length === 0) {
     return (
-      <p className="px-3 py-6 text-center text-sm text-slate-400">{emptyLabel}</p>
+      <p
+        className={cn(
+          "px-3 py-6 text-center text-sm",
+          light ? "text-slate-500" : "text-slate-400",
+        )}
+      >
+        {emptyLabel}
+      </p>
     )
   }
 
   return (
-    <ul className={cn("divide-y divide-slate-700/50", className)}>
+    <ul
+      className={cn(
+        light ? undefined : "divide-y divide-slate-700/50",
+        className,
+      )}
+    >
       {items.map((item) => {
         const unread = unreadIds?.has(item.id) ?? false
         return (
@@ -52,21 +86,38 @@ export function MemberNotificationsList({
               href={hrefForItem?.(item) ?? item.href}
               onClick={() => onItemClick?.(item)}
               className={cn(
-                "flex min-h-14 items-start gap-3 px-3 py-3 transition-colors hover:bg-slate-800/80",
-                unread ? "bg-slate-800/40" : "opacity-80",
+                "flex min-h-14 items-start gap-3 px-3 py-3 transition-colors",
+                light
+                  ? cn(
+                      "hover:bg-[#f4f7f0]",
+                      unread ? "bg-[#f4f7f0]/80" : "bg-white",
+                    )
+                  : cn(
+                      "hover:bg-slate-800/80",
+                      unread ? "bg-slate-800/40" : "opacity-80",
+                    ),
               )}
             >
-              <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center bg-slate-950/50">
-                <NotificationIcon category={item.category} />
+              <span
+                className={cn(
+                  "mt-0.5 flex size-8 shrink-0 items-center justify-center",
+                  light ? "bg-[#eaf3e6]" : "bg-slate-950/50",
+                )}
+              >
+                <NotificationIcon category={item.category} light={light} />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-start gap-2">
                   <span
                     className={cn(
                       "min-w-0 flex-1 text-sm leading-snug",
-                      unread
-                        ? "font-semibold text-slate-50"
-                        : "font-medium text-slate-200",
+                      light
+                        ? unread
+                          ? "font-semibold text-slate-50"
+                          : "font-medium text-slate-500"
+                        : unread
+                          ? "font-semibold text-slate-50"
+                          : "font-medium text-slate-200",
                     )}
                   >
                     {item.title}
@@ -78,10 +129,20 @@ export function MemberNotificationsList({
                     />
                   ) : null}
                 </span>
-                <span className="mt-0.5 block text-xs leading-snug text-slate-400">
+                <span
+                  className={cn(
+                    "mt-0.5 block text-xs leading-snug",
+                    light ? "text-slate-500" : "text-slate-400",
+                  )}
+                >
                   {item.body}
                 </span>
-                <span className="mt-1 block text-[11px] font-medium text-slate-500">
+                <span
+                  className={cn(
+                    "mt-1 block text-[11px] font-medium",
+                    light ? "text-slate-500/80" : "text-slate-500",
+                  )}
+                >
                   {formatNotificationWhen(item.at)}
                 </span>
               </span>

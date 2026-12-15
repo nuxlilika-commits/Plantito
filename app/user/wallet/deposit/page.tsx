@@ -17,7 +17,7 @@ export default function WalletDepositPage() {
         <ProfileChromeHeader
           title="Deposit Money"
           backHref="/user/wallet"
-          backLabel="Back to My Money"
+          backLabel="Back to My Wallet"
           right={null}
         />
       }

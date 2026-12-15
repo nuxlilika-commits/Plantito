@@ -5,6 +5,7 @@ import {
   loadGardenPurchases,
   loadGardenStatuses,
   loadMemberPlant,
+  loadReferralSummary,
   loadUserPlantMarketState,
   loadWalletState,
 } from "@/lib/supabase/data"
@@ -49,6 +50,11 @@ export const plantMarketResource = createMemberResource(
   },
 )
 
+export const referralSummaryResource = createMemberResource(
+  "referral-summary",
+  loadReferralSummary,
+)
+
 /** Prefetch the hot member queries into the shared cache. */
 export function warmMemberDataCaches() {
   return Promise.allSettled([
@@ -57,5 +63,6 @@ export function warmMemberDataCaches() {
     plantMarketResource.refresh(),
     gardenResource.refresh(),
     gardenStatusResource.refresh(),
+    referralSummaryResource.refresh(),
   ])
 }

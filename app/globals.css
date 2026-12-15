@@ -1103,3 +1103,39 @@ body.payment-reorder-dragging * {
   color: #fda4af;
 }
 
+/* Member mint pages — scoped custom scrollbar (overrides global hide). */
+.member-page-scrollbar,
+.history-scrollbar {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--brand-lime-300) rgba(31, 44, 28, 0.08);
+}
+
+.member-page-scrollbar::-webkit-scrollbar,
+.history-scrollbar::-webkit-scrollbar {
+  display: block;
+  width: 7px;
+}
+
+.member-page-scrollbar::-webkit-scrollbar-track,
+.history-scrollbar::-webkit-scrollbar-track {
+  margin-block: 6px;
+  background: rgba(31, 44, 28, 0.06);
+  border-radius: 9999px;
+}
+
+.member-page-scrollbar::-webkit-scrollbar-thumb,
+.history-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--brand-lime-300);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.member-page-scrollbar::-webkit-scrollbar-thumb:hover,
+.history-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--brand-lime-400);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+

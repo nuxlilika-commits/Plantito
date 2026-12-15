@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
+import { ChevronLeft, ChevronRight } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -10,6 +11,7 @@ import {
   type ClaimBubbleResult,
 } from "@/components/plants/ClaimBubblesLayer"
 import { PlantMatureImage } from "@/components/plants/PlantMatureImage"
+import { MemberHeaderAvatar } from "@/components/user/member-header-avatar"
 import { useMemberPlant } from "@/components/user/member-plant-context"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
@@ -724,8 +726,7 @@ export default function PlantPage() {
   return (
     <UserPageFrame
       gap="none"
-      withBottomNav={false}
-      bodyClassName="!gap-0 !px-0 !pt-0 !pb-0 min-h-0 flex-1 flex-col h-full"
+      bodyClassName="bg-[#f4f7f0] text-slate-900 !gap-0 min-h-0 flex-1 flex-col h-full overflow-hidden"
       header={
         <UserPageHeader
           hideAvatar
@@ -733,25 +734,28 @@ export default function PlantPage() {
           transparent={false}
           showBottomRule={false}
           className="!py-0"
-          backHref="/user/package"
-          backLabel="Packages"
-          brand={
-            <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
-              My Plant
-            </h1>
-          }
+          brand={<MemberHeaderAvatar srOnlyLabel="My Plant" />}
         />
       }
     >
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-lg flex-1 flex-col">
+      <section aria-label="My Plant" className="shrink-0 space-y-2.5 pb-3">
+        <h1 className="font-brand text-[1.75rem] font-bold leading-[1.1] tracking-tight text-slate-50">
+          My <span className="text-lime-700">Plant</span>
+        </h1>
+        <p className="max-w-[20rem] text-[15px] leading-snug text-slate-500">
+          Care for your garden, clear overlays, and claim harvests here.
+        </p>
+      </section>
+
+      <div className="mx-auto flex min-h-0 w-full max-w-lg flex-1 flex-col">
         {!focusedPurchase ? (
           <section
             aria-label="Garden status"
-            className="relative flex flex-1 flex-col items-center justify-center overflow-hidden bg-slate-800/70 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-10 text-center"
+            className="relative flex flex-1 flex-col items-center justify-center overflow-hidden bg-white px-6 pb-8 pt-10 text-center shadow-[0_6px_18px_rgba(31,44,28,0.08)]"
           >
             <div
               aria-hidden
-              className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_35%,rgba(163,230,53,0.14),transparent_55%)]"
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_35%,rgba(63,95,52,0.1),transparent_55%)]"
             />
             <div className="relative z-10 flex w-full max-w-sm flex-col items-center">
               <div className="relative mb-6 flex h-44 w-full items-end justify-center">
@@ -760,14 +764,14 @@ export default function PlantPage() {
                   alt=""
                   width={220}
                   height={220}
-                  className="h-full w-auto max-w-[70%] object-contain drop-shadow-[0_12px_28px_rgba(0,0,0,0.35)]"
+                  className="h-full w-auto max-w-[70%] object-contain drop-shadow-[0_12px_28px_rgba(15,23,42,0.2)]"
                   priority
                 />
               </div>
               <h2 className="font-brand text-3xl font-bold tracking-tight text-slate-50">
                 Your garden is empty
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              <p className="mt-2 text-sm leading-relaxed text-slate-500">
                 Plant a seed to start growing. Care for it here and watch it
                 earn.
               </p>
@@ -784,15 +788,31 @@ export default function PlantPage() {
         {focusedPurchase ? (
           <section
             aria-label={focusedPurchase.name}
-            className="flex min-h-0 flex-1 flex-col overflow-visible bg-slate-800/70"
+            className="relative flex min-h-0 flex-1 flex-col overflow-visible bg-white shadow-[0_6px_18px_rgba(31,44,28,0.08)]"
           >
-            <div
-              className={`relative flex min-h-0 flex-1 flex-col items-center justify-end gap-3 px-4 pt-12 ${
-                plants.length > 1
-                  ? "pb-4"
-                  : "pb-[max(1rem,env(safe-area-inset-bottom))]"
-              }`}
-            >
+            {plants.length > 1 ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Previous plant"
+                  disabled={activeFocusIndex <= 0}
+                  onClick={() => showPlant(activeFocusIndex - 1)}
+                  className="absolute top-1/2 left-2 z-30 flex size-10 -translate-y-1/2 items-center justify-center bg-slate-50 text-slate-950 shadow-[0_4px_14px_rgba(31,44,28,0.22)] ring-1 ring-slate-200/90 transition-colors hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-35"
+                >
+                  <ChevronLeft className="size-6" strokeWidth={2.5} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next plant"
+                  disabled={activeFocusIndex >= plants.length - 1}
+                  onClick={() => showPlant(activeFocusIndex + 1)}
+                  className="absolute top-1/2 right-2 z-30 flex size-10 -translate-y-1/2 items-center justify-center bg-slate-50 text-slate-950 shadow-[0_4px_14px_rgba(31,44,28,0.22)] ring-1 ring-slate-200/90 transition-colors hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-35"
+                >
+                  <ChevronRight className="size-6" strokeWidth={2.5} aria-hidden />
+                </button>
+              </>
+            ) : null}
+            <div className="relative flex min-h-0 flex-1 flex-col items-center justify-end gap-3 px-4 pt-12 pb-4">
               {showEarningsTimer && !plantSealedDead ? (
                 <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
                   <div
@@ -846,7 +866,7 @@ export default function PlantPage() {
                   }`}
                 >
                   {!isClearingFocused ? (
-                    <p className="text-right text-xs font-semibold text-lime-300">
+                    <p className="text-right text-xs font-semibold text-lime-700">
                       Tap to {primaryCareCopy.action.toLowerCase()}
                     </p>
                   ) : null}
@@ -1074,7 +1094,7 @@ export default function PlantPage() {
                   {focusedPurchase.name}
                 </h2>
                 {plantSealedDead ? (
-                  <div className="mx-auto w-full max-w-sm space-y-2.5 rounded-lg bg-white px-3 py-3 text-slate-950 shadow-md">
+                  <div className="mx-auto w-full max-w-sm space-y-2.5 rounded-lg bg-[#f4f7f0] px-3 py-3 text-slate-950 ring-1 ring-slate-200/80">
                     <p className="text-sm font-medium leading-snug text-slate-700">
                       This plant died. Remove it so you can plant again.
                     </p>
@@ -1151,37 +1171,8 @@ export default function PlantPage() {
           </section>
         ) : null}
 
-        {plants.length > 1 ? (
-          <nav
-            aria-label="Choose plant"
-            className="mt-auto shrink-0 bg-slate-800 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-          >
-            <div className="flex w-full items-center gap-2">
-              <button
-                type="button"
-                disabled={activeFocusIndex <= 0}
-                onClick={() => showPlant(activeFocusIndex - 1)}
-                className="h-9 min-w-0 flex-1 bg-black px-2 text-sm font-semibold text-white transition-colors hover:bg-black disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
-              >
-                Previous
-              </button>
-              <p className="shrink-0 px-1 text-center text-xs font-semibold tabular-nums text-slate-300">
-                {activeFocusIndex + 1} / {plants.length}
-              </p>
-              <button
-                type="button"
-                disabled={activeFocusIndex >= plants.length - 1}
-                onClick={() => showPlant(activeFocusIndex + 1)}
-                className="h-9 min-w-0 flex-1 bg-lime-400 px-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-lime-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
-              >
-                Next
-              </button>
-            </div>
-          </nav>
-        ) : null}
-
         {history.error && (
-          <p role="alert" className="text-base text-rose-300">
+          <p role="alert" className="mt-2 text-base text-rose-600">
             Unable to load plant details.{" "}
             <button
               type="button"

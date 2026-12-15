@@ -1141,8 +1141,11 @@ export type ReferralInvitee = {
   userId: string
   username: string
   displayName: string
+  avatarUrl: string | null
   joinedAt: string
+  referredById: string | null
   isDirect: boolean
+  level: number | null
   earnedAmount: number
   claimedAmount: number
   claimableAmount: number
@@ -1168,12 +1171,17 @@ export async function loadReferralInvitees(): Promise<ReferralInvitee[]> {
     ) {
       throw new Error("Unable to load referred members.")
     }
+    const levelRaw = Number(row.level)
     return {
       userId: row.userId,
       username: row.username,
       displayName: row.displayName,
+      avatarUrl: typeof row.avatarUrl === "string" ? row.avatarUrl : null,
       joinedAt: row.joinedAt,
+      referredById:
+        typeof row.referredById === "string" ? row.referredById : null,
       isDirect: Boolean(row.isDirect),
+      level: Number.isFinite(levelRaw) ? levelRaw : null,
       earnedAmount: Number(row.earnedAmount ?? 0),
       claimedAmount: Number(row.claimedAmount ?? 0),
       claimableAmount: Number(row.claimableAmount ?? 0),

@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { BanknoteArrowDown, BanknoteArrowUp } from "lucide-react"
 
+import { MemberHeaderAvatar } from "@/components/user/member-header-avatar"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { WalletTransactionRow } from "@/components/user/wallet-transaction-row"
@@ -44,6 +45,34 @@ const walletActions = [
   },
 ] as const
 
+function WalletChromeHeader() {
+  return (
+    <UserPageHeader
+      hideAvatar
+      flush
+      transparent={false}
+      showBottomRule={false}
+      className="!py-0"
+      brand={<MemberHeaderAvatar srOnlyLabel="My Wallet" />}
+    />
+  )
+}
+
+function WalletPageTitle() {
+  return (
+    <section aria-label="My Wallet" className="space-y-2.5">
+      <h1 className="font-brand text-[1.75rem] font-bold leading-[1.1] tracking-tight text-slate-50">
+        My <span className="text-lime-700">Wallet</span>
+      </h1>
+      <p className="max-w-[20rem] text-[15px] leading-snug text-slate-500">
+        Deposit funds, grow plants, and cash out harvest earnings.
+      </p>
+    </section>
+  )
+}
+
+const walletBodyClassName = "bg-[#f4f7f0] text-slate-900"
+
 export default function WalletPage() {
   const { wallet, loading, error } = useWalletState()
   const { canPerformActions } = useMemberStatus()
@@ -51,21 +80,10 @@ export default function WalletPage() {
   if (loading) {
     return (
       <UserPageFrame
-        header={
-          <UserPageHeader
-            hideAvatar
-            flush
-            transparent={false}
-            showBottomRule={false}
-            className="!py-0"
-            brand={
-              <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
-                My Money
-              </h1>
-            }
-          />
-        }
+        header={<WalletChromeHeader />}
+        bodyClassName={walletBodyClassName}
       >
+        <WalletPageTitle />
         <p className="text-sm text-slate-500">Loading wallet…</p>
       </UserPageFrame>
     )
@@ -74,21 +92,10 @@ export default function WalletPage() {
   if (error || !wallet) {
     return (
       <UserPageFrame
-        header={
-          <UserPageHeader
-            hideAvatar
-            flush
-            transparent={false}
-            showBottomRule={false}
-            className="!py-0"
-            brand={
-              <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
-                My Money
-              </h1>
-            }
-          />
-        }
+        header={<WalletChromeHeader />}
+        bodyClassName={walletBodyClassName}
       >
+        <WalletPageTitle />
         <p className="text-sm text-rose-300" role="alert">
           Could not load wallet: {error ?? "Wallet data is unavailable."}
         </p>
@@ -102,21 +109,11 @@ export default function WalletPage() {
 
   return (
     <UserPageFrame
-      header={
-        <UserPageHeader
-          hideAvatar
-          flush
-          transparent={false}
-          showBottomRule={false}
-          className="!py-0"
-          brand={
-            <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
-              My Money
-            </h1>
-          }
-        />
-      }
+      header={<WalletChromeHeader />}
+      bodyClassName={walletBodyClassName}
     >
+      <WalletPageTitle />
+
       <section
         aria-label="Wallet balance"
         className="relative shrink-0 overflow-hidden bg-gradient-to-br from-cyan-400 via-teal-400 to-lime-400 px-4 pt-6 pb-4 text-slate-950 shadow-[0_24px_48px_rgba(34,211,238,0.18)]"

@@ -13,6 +13,7 @@ import {
 import {
   gardenResource,
   gardenStatusResource,
+  referralSummaryResource,
 } from "@/lib/member-data-warm"
 
 /** Wallet + garden notification feed for the bell popup and inbox page. */
@@ -28,6 +29,11 @@ export function useMemberNotifications() {
     loading: statusLoading,
     error: statusError,
   } = useSharedResource(gardenStatusResource)
+  const {
+    data: referralSummary,
+    loading: referralLoading,
+    error: referralError,
+  } = useSharedResource(referralSummaryResource)
   const [now, setNow] = useState<number | null>(null)
   const [readIds, setReadIds] = useState<Set<string>>(() => new Set())
 
@@ -55,9 +61,10 @@ export function useMemberNotifications() {
         transactions: wallet?.transactions ?? [],
         purchases: purchases ?? [],
         statuses: statuses ?? [],
+        claimableReferralLevels: referralSummary?.commissionLevels ?? null,
         now: now ?? undefined,
       }),
-    [wallet?.transactions, purchases, statuses, now],
+    [wallet?.transactions, purchases, statuses, referralSummary, now],
   )
 
   const unreadIds = useMemo(() => {
@@ -91,7 +98,8 @@ export function useMemberNotifications() {
     unreadIds,
     unreadCount: unreadIds.size,
     markAllAsRead,
-    loading: walletLoading || gardenLoading || statusLoading,
-    error: walletError || gardenError || statusError,
+    loading:
+      walletLoading || gardenLoading || statusLoading || referralLoading,
+    error: walletError || gardenError || statusError || referralError,
   }
 }

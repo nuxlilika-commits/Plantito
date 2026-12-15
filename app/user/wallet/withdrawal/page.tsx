@@ -14,7 +14,7 @@ export default function WalletWithdrawalPage() {
         <ProfileChromeHeader
           title="Withdraw Money"
           backHref="/user/wallet"
-          backLabel="Back to My Money"
+          backLabel="Back to My Wallet"
           right={null}
         />
       }

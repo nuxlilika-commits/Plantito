@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/drawer"
 import { Input } from "@/components/ui/input"
 import { Slider } from "@/components/ui/slider"
+import { MemberHeaderAvatar } from "@/components/user/member-header-avatar"
 import { UserPageFrame } from "@/components/user/user-page-frame"
 import { UserPageHeader } from "@/components/user/user-page-header"
 import { useMemberPlant } from "@/components/user/member-plant-context"
@@ -618,7 +619,7 @@ function PackagePageContent() {
 
   return (
     <UserPageFrame
-      bodyClassName="bg-[#f4f7f0] text-slate-900"
+      bodyClassName="overflow-hidden bg-[#f4f7f0] text-slate-900"
       header={
         <UserPageHeader
           hideAvatar
@@ -626,11 +627,7 @@ function PackagePageContent() {
           transparent={false}
           showBottomRule={false}
           className="!py-0"
-          brand={
-            <h1 className="font-brand truncate text-[1.35rem] font-bold leading-none tracking-tight text-slate-950">
-              Buy Seeds
-            </h1>
-          }
+          brand={<MemberHeaderAvatar srOnlyLabel="Buy Seeds" />}
         />
       }
     >
@@ -641,20 +638,22 @@ function PackagePageContent() {
           Plant plans or garden ownership could not be loaded: {marketError}
         </p>
       ) : (
-        <div className="space-y-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
           {showActivePlan && activePlan && activeSpecies ? (
-            <ActivePlanCard
-              plan={activePlan}
-              session={activeSession}
-              species={activeSpecies}
-              boosters={boosters.filter(
-                (offer) =>
-                  offer.speciesId === null ||
-                  offer.speciesId === activeSpecies.id,
-              )}
-              onBoost={onBoost}
-              onViewPlant={() => router.push("/user/plant")}
-            />
+            <div className="shrink-0">
+              <ActivePlanCard
+                plan={activePlan}
+                session={activeSession}
+                species={activeSpecies}
+                boosters={boosters.filter(
+                  (offer) =>
+                    offer.speciesId === null ||
+                    offer.speciesId === activeSpecies.id,
+                )}
+                onBoost={onBoost}
+                onViewPlant={() => router.push("/user/plant")}
+              />
+            </div>
           ) : null}
 
           {boards.length === 0 ? (
@@ -667,15 +666,23 @@ function PackagePageContent() {
               </p>
             </div>
           ) : listedBoards.length === 0 ? null : (
-            <div className="space-y-4">
-              <p className="text-base text-slate-700">
-                Choose a plant to grow. You invest once, then claim your
-                earnings when it is ready.
-              </p>
-              <div className="relative">
+            <>
+              <section
+                aria-label="Buy Seeds"
+                className="shrink-0 space-y-2.5"
+              >
+                <h1 className="font-brand text-[1.75rem] font-bold leading-[1.1] tracking-tight text-slate-50">
+                  Buy <span className="text-lime-700">Seeds</span>
+                </h1>
+                <p className="max-w-[20rem] text-[15px] leading-snug text-slate-500">
+                  Choose a plant to grow. You invest once, then claim your
+                  earnings when it is ready.
+                </p>
+              </section>
+              <div className="relative shrink-0">
                 <Search
                   aria-hidden
-                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400"
+                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500"
                 />
                 <Input
                   type="search"
@@ -683,7 +690,7 @@ function PackagePageContent() {
                   onChange={(event) => setSearchQuery(event.target.value)}
                   placeholder="Search plants"
                   aria-label="Search plants"
-                  className="h-12 rounded-none border-0 bg-white py-3 pr-3 pl-9 text-base text-slate-900 placeholder:text-slate-400 focus-visible:ring-0"
+                  className="h-12 rounded-none border-0 bg-white py-3 pr-3 pl-9 text-base text-slate-50 shadow-[0_6px_18px_rgba(31,44,28,0.08)] placeholder:text-slate-600 focus-visible:ring-0"
                 />
               </div>
 
@@ -695,11 +702,11 @@ function PackagePageContent() {
                   No plants match “{searchQuery.trim()}”.
                 </p>
               ) : (
-                <ul className="grid grid-cols-1">
+                <ul className="member-page-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
                   {filteredBoards.map((board, index) => (
                     <li
                       key={board.species.id}
-                      className="min-w-0 border-b border-[#c5d4bc] py-5 last:border-b-0 last:pb-0 first:pt-0"
+                      className="min-w-0 border-b border-[#c5d4bc] py-5 last:border-b-0 first:pt-0"
                     >
                       <PlantPackageCard
                         board={board}
@@ -720,7 +727,7 @@ function PackagePageContent() {
                   ))}
                 </ul>
               )}
-            </div>
+            </>
           )}
         </div>
       )}

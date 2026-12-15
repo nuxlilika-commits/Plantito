@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import Link from "next/link"
 import { Check, Copy, Share2 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -76,12 +75,14 @@ export function HomeReferralCard() {
   return (
     <article
       aria-label="Refer friends"
-      className="flex min-h-16 min-w-0 items-center gap-3 px-3.5 py-3.5"
+      className="flex min-h-[4.25rem] min-w-0 items-center gap-3 px-3.5 py-3.5"
     >
-      <Link href="/user/referral" className="min-w-0 flex-1">
-        <p className="text-xs font-semibold text-slate-400">Refer friends</p>
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+          Refer friends
+        </p>
         {error ? (
-          <p className="mt-1 text-sm text-rose-300" role="alert">
+          <p className="mt-1 text-sm text-rose-600" role="alert">
             Unavailable
           </p>
         ) : summary ? (
@@ -93,7 +94,7 @@ export function HomeReferralCard() {
             Loading…
           </p>
         )}
-      </Link>
+      </div>
 
       {summary ? (
         <div className="flex shrink-0 items-center gap-1">
@@ -101,7 +102,7 @@ export function HomeReferralCard() {
             type="button"
             onClick={onCopyLink}
             aria-label={copied ? "Referral link copied" : "Copy referral link"}
-            className="inline-flex size-10 items-center justify-center text-slate-300 transition-colors hover:bg-slate-950/55 hover:text-slate-50"
+            className="inline-flex size-10 items-center justify-center text-slate-500 transition-colors hover:bg-[#f4f7f0] hover:text-slate-50"
           >
             {copied ? (
               <Check className="size-4" aria-hidden />
@@ -113,7 +114,7 @@ export function HomeReferralCard() {
             type="button"
             onClick={onShare}
             aria-label="Share referral invite"
-            className="inline-flex size-10 items-center justify-center text-slate-300 transition-colors hover:bg-slate-950/55 hover:text-slate-50"
+            className="inline-flex size-10 items-center justify-center text-slate-500 transition-colors hover:bg-[#f4f7f0] hover:text-slate-50"
           >
             <Share2 className="size-4" aria-hidden />
           </button>

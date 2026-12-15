@@ -36,6 +36,49 @@ function formatAmount(amount: number) {
   return pesoFormatter.format(Math.abs(amount))
 }
 
+/** Parse "Referral commission - Level N from Name, Name". */
+function parseReferralCommissionLabel(label: string): {
+  level: string
+  from: string | null
+} | null {
+  const match = /^Referral commission - Level (\d+)(?: from (.+))?$/u.exec(
+    label.trim(),
+  )
+  if (!match) return null
+  const from = match[2]?.trim() || null
+  return { level: match[1], from }
+}
+
+/** Parse "Daily check-in reward - Day N". */
+function parseDailyCheckInLabel(label: string): { day: string } | null {
+  const match = /^Daily check-in reward - Day (\d+)$/u.exec(label.trim())
+  if (!match) return null
+  return { day: match[1] }
+}
+
+/** Prefer related method name, then strip trailing " deposit"/" withdrawal". */
+function methodNameFromTransaction(
+  label: string,
+  kind: "deposit" | "withdrawal",
+  detailsMethod?: string | null,
+) {
+  const fromDetails = detailsMethod?.trim()
+  if (fromDetails) return fromDetails
+
+  const trimmed = label.trim()
+  const suffix = kind === "deposit" ? /\s+deposit$/iu : /\s+withdrawal$/iu
+  const withoutSuffix = trimmed.replace(suffix, "").trim()
+  if (
+    withoutSuffix &&
+    withoutSuffix.toLowerCase() !== trimmed.toLowerCase() &&
+    !/^deposit request\b/iu.test(withoutSuffix) &&
+    !/^withdrawal request\b/iu.test(withoutSuffix)
+  ) {
+    return withoutSuffix
+  }
+  return null
+}
+
 function walletNotifications(transactions: WalletActivity[]): MemberNotification[] {
   const items: MemberNotification[] = []
 
@@ -48,32 +91,131 @@ function walletNotifications(transactions: WalletActivity[]): MemberNotification
     const amount = formatAmount(tx.amount)
 
     if (tx.kind === "deposit") {
+      const referral = parseReferralCommissionLabel(tx.label)
+      if (referral && approved) {
+        items.push({
+          id: `wallet-deposit-${tx.id}`,
+          category: "wallet",
+          title: referral.from
+            ? `Referral from ${referral.from}`
+            : `Level ${referral.level} referral reward`,
+          body: referral.from
+            ? `${amount} Level ${referral.level} commission from ${referral.from} was added to your wallet.`
+            : `${amount} Level ${referral.level} referral commission was added to your wallet.`,
+          at,
+          href: "/user/referral",
+        })
+        continue
+      }
+
+      const checkIn = parseDailyCheckInLabel(tx.label)
+      if (checkIn && approved) {
+        items.push({
+          id: `wallet-deposit-${tx.id}`,
+          category: "wallet",
+          title: `Day ${checkIn.day} check-in reward`,
+          body: `${amount} daily check-in reward was added to your wallet.`,
+          at,
+          href: "/user/wallet",
+        })
+        continue
+      }
+
+      const method = methodNameFromTransaction(
+        tx.label,
+        "deposit",
+        tx.details?.method,
+      )
       items.push({
         id: `wallet-deposit-${tx.id}`,
         category: "wallet",
-        title: approved ? "Deposit approved" : "Deposit rejected",
+        title: method
+          ? approved
+            ? `${method} deposit approved`
+            : `${method} deposit rejected`
+          : approved
+            ? "Deposit approved"
+            : "Deposit rejected",
         body: approved
-          ? `${amount} was added to your wallet.`
-          : `${amount} deposit was not approved.`,
+          ? method
+            ? `${amount} ${method} deposit was added to your wallet.`
+            : `${amount} was added to your wallet.`
+          : method
+            ? `${amount} ${method} deposit was not approved.`
+            : `${amount} deposit was not approved.`,
         at,
         href: "/user/wallet",
       })
       continue
     }
 
+    const method = methodNameFromTransaction(
+      tx.label,
+      "withdrawal",
+      tx.details?.method,
+    )
     items.push({
       id: `wallet-withdrawal-${tx.id}`,
       category: "wallet",
-      title: approved ? "Withdrawal approved" : "Withdrawal rejected",
+      title: method
+        ? approved
+          ? `${method} withdrawal approved`
+          : `${method} withdrawal rejected`
+        : approved
+          ? "Withdrawal approved"
+          : "Withdrawal rejected",
       body: approved
-        ? `${amount} withdrawal was approved.`
-        : `${amount} withdrawal was not approved.`,
+        ? method
+          ? `${amount} ${method} withdrawal was approved.`
+          : `${amount} withdrawal was approved.`
+        : method
+          ? `${amount} ${method} withdrawal was not approved.`
+          : `${amount} withdrawal was not approved.`,
       at,
       href: "/user/wallet",
     })
   }
 
   return items
+}
+
+type ClaimableReferralLevel = {
+  level: number
+  claimableAmount: number
+}
+
+function claimableReferralNotifications(
+  levels: ClaimableReferralLevel[] | null | undefined,
+  now: number | null,
+): MemberNotification[] {
+  if (now == null || !levels?.length) return []
+
+  const claimable = levels.filter((row) => row.claimableAmount > 0)
+  if (claimable.length === 0) return []
+
+  const total = claimable.reduce((sum, row) => sum + row.claimableAmount, 0)
+  if (!(total > 0)) return []
+
+  const amount = formatAmount(total)
+  const levelLabel =
+    claimable.length === 1
+      ? `Level ${claimable[0].level}`
+      : claimable.map((row) => `Level ${row.level}`).join(", ")
+  const cents = Math.round(total * 100)
+
+  return [
+    {
+      id: `referral-claimable-${cents}`,
+      category: "wallet",
+      title:
+        claimable.length === 1
+          ? `Level ${claimable[0].level} referral ready`
+          : `${claimable.length} referral levels ready`,
+      body: `${amount} is ready to claim (${levelLabel}). Open Referral to claim it.`,
+      at: new Date(now).toISOString(),
+      href: "/user/referral",
+    },
+  ]
 }
 
 function gardenNotifications(
@@ -140,11 +282,14 @@ export function buildMemberNotifications(input: {
   transactions: WalletActivity[]
   purchases: GardenPurchase[]
   statuses: GardenStatus[]
+  /** Levels with claimable referral commission (deposit-qualified). */
+  claimableReferralLevels?: ClaimableReferralLevel[] | null
   /** Client clock; omit until after mount to avoid prerender Date.now(). */
   now?: number | null
 }): MemberNotification[] {
   const now = input.now ?? null
   return [
+    ...claimableReferralNotifications(input.claimableReferralLevels, now),
     ...walletNotifications(input.transactions),
     ...gardenNotifications(input.purchases, input.statuses, now),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.id.localeCompare(b.id))

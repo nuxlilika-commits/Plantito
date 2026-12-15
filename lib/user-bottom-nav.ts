@@ -7,7 +7,6 @@ export function hidesUserBottomNav(pathname: string) {
 
   return (
     path === "/user" ||
-    path.startsWith("/user/plant") ||
     path.startsWith("/user/auth") ||
     path.startsWith("/user/profile") ||
     path.startsWith("/user/settings") ||
